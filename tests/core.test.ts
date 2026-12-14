@@ -1,0 +1,294 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DISTRICTS, DIVISIONS, districtsOfDivision, searchDistricts, districtBySlug, findNearestDistrict } from "../src/lib/districts";
+import { calculateDayTimes } from "../src/lib/prayer";
+import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay } from "../src/lib/ramadan";
+import { bn, formatTimeBn, formatDateBn, formatCountdownBn, formatRemainingBn, formatRamadanDayBn, EN_WEEKDAYS } from "../src/lib/format";
+import { APP_THEMES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
+import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isHttpsRequest } from "../src/lib/admin-auth";
+import { CONFIG } from "../src/lib/config";
+import { getMapDayStatus, isDistrictLit } from "../src/components/DistrictMap";
+import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components/ScheduleView";
+import QRCode from "qrcode";
+import { getStorageStatus } from "../src/lib/kv-store";
+
+test("৬৪টি জেলা, ৮টি বিভাগ", () => {
+  assert.equal(DISTRICTS.length, 64);
+  assert.equal(DIVISIONS.length, 8);
+  assert.equal(new Set(DISTRICTS.map((d) => d.slug)).size, 64);
+  const total = DIVISIONS.reduce((n, d) => n + districtsOfDivision(d.slug).length, 0);
+  assert.equal(total, 64);
+});
+
+test("সার্চ: বাংলা, ইংরেজি, পুরনো বানান", () => {
+  assert.equal(searchDistricts("সিলেট")[0]?.slug, "sylhet");
+  assert.equal(searchDistricts("Sylhet")[0]?.slug, "sylhet");
+  assert.equal(searchDistricts("Chittagong")[0]?.slug, "chattogram");
+  assert.equal(searchDistricts("Jessore")[0]?.slug, "jashore");
+  assert.equal(searchDistricts("Comilla")[0]?.slug, "cumilla");
+});
+
+test("ঢাকার সময় হিসাব যুক্তিসংগত (ফেব্রুয়ারি ২০২৭)", () => {
+  const t = calculateDayTimes("2027-02-09", 23.81, 90.41);
+  // ফজর ভোর ৫টার আশপাশে, মাগরিব সন্ধ্যা ৫:৪০–৬:১০
+  assert.ok(t.fajr > 4.5 * 60 && t.fajr < 6 * 60, `fajr=${t.fajr}`);
+  assert.ok(t.maghrib > 17.5 * 60 && t.maghrib < 18.5 * 60, `maghrib=${t.maghrib}`);
+  assert.ok(t.fajr < t.sunrise && t.sunrise < t.dhuhr && t.dhuhr < t.asr && t.asr < t.maghrib && t.maghrib < t.isha);
+});
+
+test("পূর্বের জেলায় ইফতার আগে (সিলেট < রাজশাহী)", () => {
+  const sylhet = calculateDayTimes("2027-02-09", 24.9, 91.87);
+  const rajshahi = calculateDayTimes("2027-02-09", 24.37, 88.6);
+  assert.ok(sylhet.maghrib < rajshahi.maghrib);
+});
+
+test("৩০ দিনের সূচি তৈরি হয়", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const schedule = getSchedule(dhaka);
+  assert.equal(schedule.length, 30);
+  assert.equal(schedule[0].date, ramadanStart);
+  for (const day of schedule) assert.ok(day.sehriEnd < day.iftar);
+});
+
+test("কাউন্টডাউন ধাপ বদলায়: সেহরি -> ইফতার -> পরের সেহরি", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const day1 = getSchedule(dhaka)[0];
+  const at = (minutes: number) => new Date(dhakaToEpoch(day1.date, minutes));
+  const beforeRamadan = getCountdown(dhaka, new Date("2027-01-01T06:00:00Z"));
+  assert.equal(beforeRamadan.phase, "before-ramadan");
+  assert.equal(beforeRamadan.label, "রোজা শুরু হতে বাকি");
+  const sehri = getCountdown(dhaka, at(day1.sehriEnd - 30));
+  const iftarEarly = getCountdown(dhaka, at(day1.sehriEnd + 10));
+  const iftarLate = getCountdown(dhaka, at(day1.iftar - 10));
+  const afterIftar = getCountdown(dhaka, at(day1.iftar + 30));
+  assert.equal(sehri.phase, "sehri");
+  assert.equal(sehri.label, "সেহরির সময় শেষ হতে বাকি");
+  assert.equal(iftarEarly.phase, "iftar");
+  assert.equal(iftarEarly.label, "ইফতারের সময় শুরু হতে বাকি");
+  assert.ok(1 - iftarEarly.progress > 1 - iftarLate.progress);
+  assert.equal(afterIftar.phase, "after-iftar");
+  assert.equal(afterIftar.label, "সেহরির সময় শেষ হতে বাকি");
+  assert.equal(afterIftar.ramadanDay, 2);
+  assert.equal(afterIftar.today?.day, 2);
+});
+
+test("অগ্রগতি: ইফতারের পর রোজা সম্পন্ন", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const day5 = getSchedule(dhaka)[4];
+  const before = getProgress(dhaka, new Date(dhakaToEpoch(day5.date, day5.iftar - 10)));
+  const after = getProgress(dhaka, new Date(dhakaToEpoch(day5.date, day5.iftar + 10)));
+  assert.equal(before.completed, 4);
+  assert.equal(after.completed, 5);
+  assert.equal(after.remaining, 25);
+});
+
+test("ইংরেজি সংখ্যা, তারিখ ও সময় ফরম্যাট", () => {
+  assert.equal(bn(2027), "2027");
+  assert.equal(formatTimeBn(5 * 60 + 19), "5:19 AM");
+  assert.equal(formatTimeBn(17 * 60 + 52), "5:52 PM");
+  assert.equal(formatCountdownBn(4 * 3600 + 42 * 60 + 46), "04:42:46");
+  assert.equal(formatRemainingBn(2 * 3600 + 15 * 60), "2 ঘণ্টা 15 মিনিট");
+  const fiveDaysSec = 5 * 86400 + 4 * 3600 + 12 * 60 + 30;
+  assert.equal(formatCountdownBn(fiveDaysSec), "5 দিন · 04:12:30");
+  assert.equal(formatRemainingBn(fiveDaysSec), "5 দিন 4 ঘণ্টা 12 মিনিট 30 সেকেন্ড");
+  const oneMonthFiveDaysSec = 35 * 86400 + 4 * 3600 + 12 * 60 + 30;
+  assert.equal(formatCountdownBn(oneMonthFiveDaysSec), "1 মাস 5 দিন · 04:12:30");
+  assert.equal(formatRemainingBn(oneMonthFiveDaysSec), "1 মাস 5 দিন 4 ঘণ্টা 12 মিনিট 30 সেকেন্ড");
+  assert.equal(formatDateBn("2027-02-09"), "9 February 2027");
+  assert.equal(formatDateBn("2027-02-09", false), "9 Feb");
+  assert.equal(EN_WEEKDAYS[2], "Tuesday");
+  assert.equal(formatRamadanDayBn(1), "1st রোজা");
+  assert.equal(formatRamadanDayBn(2), "2nd রোজা");
+  assert.equal(formatRamadanDayBn(3), "3rd রোজা");
+  assert.equal(formatRamadanDayBn(4), "4th রোজা");
+  assert.equal(formatRamadanDayBn(5), "5th রোজা");
+  assert.equal(formatRamadanDayBn(11), "11th রোজা");
+  assert.equal(formatRamadanDayBn(21), "21st রোজা");
+  assert.equal(formatRamadanDayBn(22), "22nd রোজা");
+  assert.equal(formatRamadanDayBn(23), "23rd রোজা");
+  assert.equal(formatRamadanDayBn(30), "30th রোজা");
+});
+
+test("GPS নিকটতম জেলা নির্ণয়", () => {
+  assert.equal(findNearestDistrict(24.89, 91.86).slug, "sylhet");
+  assert.equal(findNearestDistrict(22.35, 91.78).slug, "chattogram");
+});
+
+test("অ্যাডমিন স্টেট স্যানিটাইজ ও ডেমো সূচি জেনারেটর", () => {
+  const clean = sanitizeSiteState({
+    ramadan: { mode: "demo", ramadanStart: "bad-date", ramadanDays: 29 },
+    times: {
+      dhaka: { "1": { sehri: "05:14", iftar: "17:48" }, "99": { sehri: "05:00", iftar: "18:00" } },
+      invalid_slug: { "1": { sehri: "05:00", iftar: "18:00" } },
+    },
+  });
+  assert.equal(clean.ramadan.ramadanStart, DEFAULT_SITE_STATE.ramadan.ramadanStart);
+  assert.equal(clean.ramadan.ramadanDays, 29);
+  assert.deepEqual(clean.times.dhaka["1"], { sehri: "05:14", iftar: "17:48" });
+  assert.equal(clean.times.dhaka["99"], undefined);
+  assert.equal(clean.times.invalid_slug, undefined);
+
+  const allDemo = generateDemoScheduleForAllDistricts("2026-12-10", 30, "05:14", "17:48");
+  assert.equal(Object.keys(allDemo).length, 64);
+  assert.equal(Object.keys(allDemo.dhaka).length, 30);
+});
+
+test("ডেমো ঘড়ি সিমুলেশন", () => {
+  const state = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, ramadanStart: "2026-12-10" },
+    demo: { clockMode: "preset", presetTime: "17:38", presetDay: 5, skyOverride: "sunset" },
+  });
+  const simulated = getEffectiveNow(state, new Date("2026-12-14T06:00:00Z"));
+  const dh = dhakaNow(simulated);
+  assert.equal(dh.date, "2026-12-14");
+  assert.ok(Math.floor(dh.minutes) === 17 * 60 + 38);
+});
+
+test("ঢাকা-বেসড (+/- মিনিট) ও জেলাভিত্তিক সময় মোড", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const sylhet = districtBySlug("sylhet")!;
+  const rajshahi = districtBySlug("rajshahi")!;
+
+  const dhakaOffsetState = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, scheduleMethod: "dhaka-offset" },
+    districtOffsets: {
+      ...DEFAULT_SITE_STATE.districtOffsets,
+      sylhet: { sehriOffset: -6, iftarOffset: -7 },
+      rajshahi: { sehriOffset: 7, iftarOffset: 6 },
+    },
+    times: {
+      dhaka: { "1": { sehri: "05:14", iftar: "17:48" } },
+    },
+  });
+
+  const dDay = getRamadanDay(dhaka, 1, dhakaOffsetState);
+  const sDay = getRamadanDay(sylhet, 1, dhakaOffsetState);
+  const rDay = getRamadanDay(rajshahi, 1, dhakaOffsetState);
+  assert.equal(sDay.sehriEnd, dDay.sehriEnd - 6);
+  assert.equal(sDay.iftar, dDay.iftar - 7);
+  assert.equal(rDay.sehriEnd, dDay.sehriEnd + 7);
+  assert.equal(rDay.iftar, dDay.iftar + 6);
+
+  const districtWiseState = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, scheduleMethod: "district-wise" },
+    times: {
+      dhaka: { "1": { sehri: "05:14", iftar: "17:48" } },
+      sylhet: { "1": { sehri: "05:01", iftar: "17:35" } },
+    },
+  });
+  const sCustom = getRamadanDay(sylhet, 1, districtWiseState);
+  assert.equal(sCustom.sehriEnd, 5 * 60 + 1);
+  assert.equal(sCustom.iftar, 17 * 60 + 35);
+});
+
+test("অ্যাডমিন পাসওয়ার্ড হ্যাশিং ও সেশন টোকেন যাচাই", () => {
+  const salt = "0123456789abcdef";
+  const hash = hashPassword("Ramadan@2026", salt);
+  assert.equal(verifyPassword("Ramadan@2026", salt, hash), true);
+  assert.equal(verifyPassword("wrong-pass", salt, hash), false);
+
+  const secret = "test-session-secret";
+  const now = 1_700_000_000_000;
+  const token = signSessionToken("Admin@Ramadan.app", secret, now, 3600);
+  assert.deepEqual(verifySessionToken(token, secret, now + 1000), { email: "admin@ramadan.app" });
+  assert.equal(verifySessionToken(token, secret, now + 3_700_000), null);
+  assert.equal(verifySessionToken(`${token}tampered`, secret, now + 1000), null);
+});
+
+test("স্টোরেজ স্ট্যাটাস ডিটেকশন (Local vs Vercel KV)", () => {
+  const prevUrl = process.env.KV_REST_API_URL;
+  const prevTok = process.env.KV_REST_API_TOKEN;
+  const prevVercel = process.env.VERCEL;
+  try {
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    delete process.env.VERCEL;
+    assert.equal(getStorageStatus().backend, "local-file");
+
+    process.env.VERCEL = "1";
+    assert.equal(getStorageStatus().isVercelWithoutDb, true);
+
+    process.env.KV_REST_API_URL = "https://example.upstash.io";
+    process.env.KV_REST_API_TOKEN = "test-token";
+    assert.equal(getStorageStatus().backend, "upstash-redis");
+    assert.equal(getStorageStatus().persistent, true);
+  } finally {
+    if (prevUrl === undefined) delete process.env.KV_REST_API_URL;
+    else process.env.KV_REST_API_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.KV_REST_API_TOKEN;
+    else process.env.KV_REST_API_TOKEN = prevTok;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});
+
+test("কুকি HTTPS ডিটেকশন ও siteUrl বৈধতা", () => {
+  assert.doesNotThrow(() => new URL(CONFIG.siteUrl));
+  assert.equal(isHttpsRequest(new Request("http://localhost:3000/api/admin/login")), false);
+  assert.equal(isHttpsRequest(new Request("https://example.vercel.app/api/admin/login")), true);
+  assert.equal(
+    isHttpsRequest(
+      new Request("http://internal/api/admin/login", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+    ),
+    true,
+  );
+});
+
+test("ম্যাপে ইফতারে জ্বলে ও সেহরি শেষে নিভে যায়", () => {
+  const sehriEnd = 5 * 60 + 14; // ০৫:১৪
+  const iftar = 17 * 60 + 48; // ১৭:৪৮
+  assert.equal(isDistrictLit(sehriEnd, iftar, 4 * 60 + 50), true);
+  assert.equal(isDistrictLit(sehriEnd, iftar, 5 * 60 + 14), false);
+  assert.equal(isDistrictLit(sehriEnd, iftar, 14 * 60), false);
+  assert.equal(isDistrictLit(sehriEnd, iftar, 17 * 60 + 48), true);
+  assert.equal(isDistrictLit(sehriEnd, iftar, 23 * 60 + 30), true);
+  assert.equal(getMapDayStatus("2027-02-02", 30, "2026-12-14").isActive, false);
+  assert.equal(getMapDayStatus("2027-02-02", 30, "2027-02-02").isActive, true);
+  assert.equal(getMapDayStatus("2027-02-02", 30, "2027-03-05").isActive, false);
+});
+
+test("সব ৬টি আধুনিক থিম স্যানিটাইজ হয়", () => {
+  assert.equal(APP_THEMES.length, 6);
+  for (const t of APP_THEMES) {
+    const s = sanitizeSiteState({ features: { theme: t.id } });
+    assert.equal(s.features.theme, t.id);
+  }
+  const invalid = sanitizeSiteState({ features: { theme: "unknown" } });
+  assert.equal(invalid.features.theme, "emerald");
+});
+
+test("সূচিতে আজকের দিন সবার উপরে ও সম্পন্ন/বাকি আলাদা হয়", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const schedule = getSchedule(dhaka);
+  // ধরা যাক আজ ৫ম রোজা, সময় দুপুর ২টা (ইফতারের আগে)
+  const ordered = orderScheduleTodayFirst(schedule, 5, 14 * 60);
+  assert.equal(ordered[0].day, 5); // আজ সবার উপরে
+  assert.equal(ordered[1].day, 6); // এরপর বাকি দিনগুলো
+  assert.equal(ordered[ordered.length - 1].day, 4); // ১-৪ সম্পন্ন নিচে
+  assert.equal(getScheduleDayStatus(schedule[3], 5, 14 * 60), "done");
+  assert.equal(getScheduleDayStatus(schedule[4], 5, 14 * 60), "today");
+  assert.equal(getScheduleDayStatus(schedule[4], 5, 19 * 60), "today-done");
+  assert.equal(getScheduleDayStatus(schedule[5], 5, 14 * 60), "upcoming");
+});
+
+test("কার্ড QR কোড এবং cardQrUrl স্টেট", () => {
+  const qr = QRCode.create("https://example.com/?view=cards", { errorCorrectionLevel: "M" });
+  assert.ok(qr.modules.size >= 21);
+  const s = sanitizeSiteState({
+    branding: {
+      cardQrUrl: "https://ramadan.example.com/?view=cards",
+      sourceEnabled: false,
+      disclaimerEnabled: true,
+    },
+  });
+  assert.equal(s.branding.cardQrUrl, "https://ramadan.example.com/?view=cards");
+  assert.equal(s.branding.sourceEnabled, false);
+  assert.equal(s.branding.disclaimerEnabled, true);
+});

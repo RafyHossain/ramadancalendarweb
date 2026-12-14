@@ -1,0 +1,157 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+export type StorageBackend = "upstash-redis" | "supabase" | "local-file" | "memory-readonly";
+
+export interface StorageStatus {
+  backend: StorageBackend;
+  label: string;
+  persistent: boolean;
+  isVercelWithoutDb: boolean;
+}
+
+function getRedisConfig(): { url: string; token: string } | null {
+  const url =
+    process.env.KV_REST_API_URL?.trim() ||
+    process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+    "";
+  const token =
+    process.env.KV_REST_API_TOKEN?.trim() ||
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+    "";
+  if (url && token) return { url: url.replace(/\/+$/, ""), token };
+  return null;
+}
+
+function getSupabaseConfig(): { url: string; key: string } | null {
+  const url = process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
+  if (url && key) return { url: url.replace(/\/+$/, ""), key };
+  return null;
+}
+
+export function getStorageStatus(): StorageStatus {
+  if (getRedisConfig()) {
+    return {
+      backend: "upstash-redis",
+      label: "Vercel KV / Upstash Redis (Cloud)",
+      persistent: true,
+      isVercelWithoutDb: false,
+    };
+  }
+  if (getSupabaseConfig()) {
+    return {
+      backend: "supabase",
+      label: "Supabase Postgres (Cloud)",
+      persistent: true,
+      isVercelWithoutDb: false,
+    };
+  }
+  const onVercel = process.env.VERCEL === "1";
+  return {
+    backend: onVercel ? "memory-readonly" : "local-file",
+    label: onVercel ? "Vercel (DB সংযুক্ত নয়)" : "লোকাল ফাইল স্টোরেজ (Dev)",
+    persistent: !onVercel,
+    isVercelWithoutDb: onVercel,
+  };
+}
+
+/**
+ * কী-ভ্যালু আকারে JSON ডেটা পড়ে (Upstash Redis / Vercel KV -> Supabase -> Local File)।
+ */
+export async function kvGet<T>(key: string, localFilename: string): Promise<T | null> {
+  const redis = getRedisConfig();
+  if (redis) {
+    const res = await fetch(redis.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["GET", key]),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Redis GET failed: ${res.status}`);
+    const body = (await res.json()) as { result: string | null };
+    if (!body.result) return null;
+    return JSON.parse(body.result) as T;
+  }
+
+  const supa = getSupabaseConfig();
+  if (supa) {
+    const res = await fetch(
+      `${supa.url}/rest/v1/app_kv?key=eq.${encodeURIComponent(key)}&select=value`,
+      {
+        headers: {
+          apikey: supa.key,
+          Authorization: `Bearer ${supa.key}`,
+        },
+        cache: "no-store",
+      },
+    );
+    if (!res.ok) throw new Error(`Supabase GET failed: ${res.status}`);
+    const rows = (await res.json()) as { value: T }[];
+    return rows[0]?.value ?? null;
+  }
+
+  const filePath = path.join(process.cwd(), "src", "data", localFilename);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * কী-ভ্যালু আকারে JSON ডেটা সরাসরি সেভ করে।
+ */
+export async function kvSet<T>(key: string, value: T, localFilename: string): Promise<void> {
+  const redis = getRedisConfig();
+  if (redis) {
+    const res = await fetch(redis.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["SET", key, JSON.stringify(value)]),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Redis SET failed: ${res.status}`);
+    return;
+  }
+
+  const supa = getSupabaseConfig();
+  if (supa) {
+    const res = await fetch(`${supa.url}/rest/v1/app_kv`, {
+      method: "POST",
+      headers: {
+        apikey: supa.key,
+        Authorization: `Bearer ${supa.key}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates",
+      },
+      body: JSON.stringify({
+        key,
+        value,
+        updated_at: new Date().toISOString(),
+      }),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Supabase SET failed: ${res.status}`);
+    return;
+  }
+
+  if (process.env.VERCEL === "1") {
+    throw new Error(
+      "Vercel-এ সরাসরি সেভ করতে Storage থেকে Upstash Redis / Vercel KV যোগ করুন।",
+    );
+  }
+
+  const filePath = path.join(process.cwd(), "src", "data", localFilename);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(value, null, 2), "utf8");
+  await fs.rename(tmp, filePath);
+}
