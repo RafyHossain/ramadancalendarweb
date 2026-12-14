@@ -2,13 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DISTRICTS, DIVISIONS, districtsOfDivision, searchDistricts, districtBySlug, findNearestDistrict } from "../src/lib/districts";
 import { calculateDayTimes } from "../src/lib/prayer";
-import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay } from "../src/lib/ramadan";
+import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase } from "../src/lib/ramadan";
 import { bn, formatTimeBn, formatDateBn, formatCountdownBn, formatRemainingBn, formatRamadanDayBn, EN_WEEKDAYS } from "../src/lib/format";
-import { APP_THEMES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
+import { APP_THEMES, SKY_MODES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
 import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isHttpsRequest } from "../src/lib/admin-auth";
 import { CONFIG } from "../src/lib/config";
 import { getMapDayStatus, isDistrictLit } from "../src/components/DistrictMap";
 import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components/ScheduleView";
+import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus } from "../src/lib/kv-store";
 
@@ -291,4 +292,34 @@ test("কার্ড QR কোড এবং cardQrUrl স্টেট", () => {
   assert.equal(s.branding.cardQrUrl, "https://ramadan.example.com/?view=cards");
   assert.equal(s.branding.sourceEnabled, false);
   assert.equal(s.branding.disclaimerEnabled, true);
+});
+
+test("আকাশের মোড: স্বয়ংক্রিয় ও প্রতিটি স্থায়ী মোড স্যানিটাইজ ও প্রয়োগ হয়", () => {
+  const dhaka = districtBySlug("dhaka")!;
+  const noonUtc = new Date("2027-02-15T06:00:00Z"); // ঢাকা দুপুর ১২:০০
+  const midnightUtc = new Date("2027-02-15T18:00:00Z"); // ঢাকা রাত ১২:০০
+
+  assert.equal(SKY_MODES.length, 5);
+  assert.equal(getSkyPhase(dhaka, noonUtc, sanitizeSiteState({ demo: { skyOverride: "auto" } })), "day");
+  assert.equal(getSkyPhase(dhaka, midnightUtc, sanitizeSiteState({ demo: { skyOverride: "auto" } })), "night");
+
+  for (const mode of ["dawn", "day", "sunset", "night"] as const) {
+    const locked = sanitizeSiteState({ demo: { skyOverride: mode } });
+    assert.equal(locked.demo.skyOverride, mode);
+    assert.equal(getSkyPhase(dhaka, noonUtc, locked), mode);
+    assert.equal(getSkyPhase(dhaka, midnightUtc, locked), mode);
+  }
+});
+
+test("সূর্য ও চাঁদ কাউন্টডাউন সার্কেলের ভেতরে না ঢুকে ওপর দিয়ে চলে", () => {
+  const circle = { cx: 195, cy: 310, r: 154 };
+  for (let i = 0; i <= 20; i++) {
+    const u = i / 20;
+    const pos = arcPosition(u, 390, 844, circle);
+    assert.ok(
+      Math.hypot(pos.x - circle.cx, pos.y - circle.cy) >= circle.r + 27,
+      `u=${u} অবস্থানে সার্কেলের ভেতরে ঢুকে পড়েছে`,
+    );
+    assert.ok(pos.y < circle.cy - circle.r, `u=${u} অবস্থানে সার্কেলের ওপর দিকে নেই`);
+  }
 });

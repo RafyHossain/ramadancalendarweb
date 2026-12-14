@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-14T12:21:48.128Z",
+  "updatedAt": "2026-12-14T14:03:33.138Z",
   "branding": {
     "appName": "Ramadan Calendar",
     "appNameBn": "রমজান ক্যালেন্ডার",
@@ -16,7 +16,7 @@
   "ramadan": {
     "mode": "official",
     "scheduleMethod": "district-wise",
-    "ramadanStart": "2028-02-09",
+    "ramadanStart": "2027-02-09",
     "ramadanDays": 30,
     "sehriEndOffsetMinutes": 0,
     "iftarOffsetMinutes": 0,
@@ -26,7 +26,7 @@
     "clockMode": "live",
     "presetTime": "17:15",
     "presetDay": null,
-    "skyOverride": "auto"
+    "skyOverride": "day"
   },
   "features": {
     "showMap": true,

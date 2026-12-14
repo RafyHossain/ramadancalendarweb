@@ -80,6 +80,44 @@ export const APP_THEMES: {
   },
 ];
 
+export const SKY_MODES: {
+  id: SkyOverride;
+  label: string;
+  hint: string;
+  gradient: string;
+}[] = [
+  {
+    id: "auto",
+    label: "স্বয়ংক্রিয়",
+    hint: "সময় অনুযায়ী নিজে বদলাবে",
+    gradient: "linear-gradient(135deg, #0ea5e9, #10b981, #0f172a)",
+  },
+  {
+    id: "dawn",
+    label: "ভোর",
+    hint: "ফজর ও সূর্যোদয়ের আকাশ",
+    gradient: "linear-gradient(135deg, #432844, #d9777b)",
+  },
+  {
+    id: "day",
+    label: "দিন",
+    hint: "উজ্জ্বল দিনের আকাশ ও সূর্য",
+    gradient: "linear-gradient(135deg, #0b4a5e, #38bdf8)",
+  },
+  {
+    id: "sunset",
+    label: "সূর্যাস্ত",
+    hint: "গোধূলি ও অস্তগামী সূর্য",
+    gradient: "linear-gradient(135deg, #2d142c, #c85c32)",
+  },
+  {
+    id: "night",
+    label: "রাত",
+    hint: "তারার আকাশ ও বাঁকা চাঁদ",
+    gradient: "linear-gradient(135deg, #061816, #102a43)",
+  },
+];
+
 export interface DistrictDayTime {
   sehri: string; // "HH:MM"
   iftar: string; // "HH:MM"

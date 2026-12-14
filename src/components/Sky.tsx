@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { SkyPhase } from "@/lib/ramadan";
+import type { SkyOverride } from "@/lib/site-state";
 
 interface Star {
   x: number;
@@ -11,18 +12,15 @@ interface Star {
   speed: number;
   tint: string;
 }
-interface Cloud {
-  x: number;
-  y: number;
-  scale: number;
-  speed: number;
-  alpha: number;
-}
 interface Bird {
   x: number;
   y: number;
   speed: number;
   flap: number;
+  flapSpeed: number;
+  scale: number;
+  alpha: number;
+  tilt: number;
 }
 interface Particle {
   x: number;
@@ -39,33 +37,72 @@ interface Meteor {
   life: number;
 }
 
+export interface CircleBounds {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
 export interface SkyProps {
   phase: SkyPhase;
+  skyOverride?: SkyOverride;
   /** ঢাকার দিনের মিনিট (0..1440) — পূর্ব থেকে পশ্চিমে সূর্য ও চাঁদের গতির জন্য */
   minutes: number;
   sunrise: number;
   maghrib: number;
+  /** কাউন্টডাউন সার্কেলের DOM ref — সূর্য ও চাঁদ যেন এর ভেতরে না ঢুকে ওপর দিয়ে ঘোরে */
+  avoidRef?: RefObject<HTMLElement | null>;
 }
 
 /**
  * ম্যাপের দিক অনুযায়ী পূর্ব (ডান) থেকে পশ্চিম (বাম) আকাশে সূর্য ও চাঁদের গতি।
- * ওপরের আকাশ দিয়ে চলে, যাতে মাঝের কাউন্টডাউন পড়তে কোনো অসুবিধা না হয়।
+ * কাউন্টডাউন সার্কেলের ভেতরে না ঢুকে ওপরের দিক দিয়ে চলে।
  */
-function arcPosition(u: number, w: number, h: number) {
+export function arcPosition(
+  u: number,
+  w: number,
+  h: number,
+  circle?: CircleBounds | null,
+) {
   const clamped = Math.min(1, Math.max(0, u));
-  // পূর্ব = ডান দিক (0.90w), পশ্চিম = বাম দিক (0.10w)
-  const x = (0.9 - 0.8 * clamped) * w;
-  // দিগন্ত (0.28h) থেকে শীর্ষে (0.075h) — কাউন্টডাউন রিংয়ের ওপর দিয়ে যায়
   const lift = Math.sin(clamped * Math.PI);
-  const y = (0.28 - 0.205 * lift) * h;
   const alpha = Math.min(1, lift * 3.4);
+
+  if (circle && circle.r > 0) {
+    const halfSpan = Math.min(circle.r + 56, Math.max(circle.r * 0.72, w / 2 - 26));
+    const x = circle.cx + halfSpan * (1 - 2 * clamped);
+    const circleTop = circle.cy - circle.r;
+    const arcBaseY = Math.max(46, circleTop - 14);
+    const arcPeakY = Math.max(24, circleTop - 52);
+    let y = arcBaseY - (arcBaseY - arcPeakY) * lift;
+
+    const dx = x - circle.cx;
+    const minDist = circle.r + 28;
+    if (Math.hypot(dx, y - circle.cy) < minDist) {
+      const yOutside = circle.cy - Math.sqrt(Math.max(0, minDist * minDist - dx * dx));
+      y = Math.min(y, Math.max(20, yOutside));
+    }
+    return { x, y, alpha };
+  }
+
+  const x = (0.86 - 0.72 * clamped) * w;
+  const arcBaseY = Math.min(0.18 * h, 140);
+  const arcPeakY = Math.min(0.075 * h, 64);
+  const y = arcBaseY - (arcBaseY - arcPeakY) * lift;
   return { x, y, alpha };
 }
 
-export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
+export default function Sky({
+  phase,
+  skyOverride = "auto",
+  minutes,
+  sunrise,
+  maghrib,
+  avoidRef,
+}: SkyProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ phase, minutes, sunrise, maghrib });
-  stateRef.current = { phase, minutes, sunrise, maghrib };
+  const stateRef = useRef({ phase, skyOverride, minutes, sunrise, maghrib });
+  stateRef.current = { phase, skyOverride, minutes, sunrise, maghrib };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -77,6 +114,24 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
     let w = 0;
     let h = 0;
     let dpr = 1;
+    let circleBounds: CircleBounds | null = null;
+    const measureAvoidCircle = (parentRect?: DOMRect) => {
+      const target = avoidRef?.current;
+      const host = canvas.parentElement;
+      if (!target || !host) {
+        circleBounds = null;
+        return;
+      }
+      const pRect = parentRect ?? host.getBoundingClientRect();
+      const tRect = target.getBoundingClientRect();
+      if (tRect.width > 0) {
+        circleBounds = {
+          cx: tRect.left - pRect.left + tRect.width / 2,
+          cy: tRect.top - pRect.top + tRect.height / 2,
+          r: tRect.width / 2,
+        };
+      }
+    };
     const resize = () => {
       const rect = canvas.parentElement?.getBoundingClientRect();
       dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -85,9 +140,16 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      measureAvoidCircle(rect);
     };
     resize();
     window.addEventListener("resize", resize);
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => resize())
+        : null;
+    if (observer && canvas.parentElement) observer.observe(canvas.parentElement);
+    if (observer && avoidRef?.current) observer.observe(avoidRef.current);
 
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     const tints = ["#ffffff", "#bae6fd", "#a7f3d0"];
@@ -99,19 +161,21 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
       speed: rand(0.5, 1.6),
       tint: tints[Math.floor(Math.random() * tints.length)],
     }));
-    const clouds: Cloud[] = Array.from({ length: 7 }, () => ({
-      x: Math.random(),
-      y: rand(0.06, 0.42),
-      scale: rand(0.65, 1.4),
-      speed: rand(0.005, 0.012),
-      alpha: rand(0.11, 0.22),
-    }));
-    const birds: Bird[] = Array.from({ length: 5 }, () => ({
-      x: Math.random(),
-      y: rand(0.1, 0.34),
-      speed: rand(0.022, 0.036),
-      flap: rand(0, 6),
-    }));
+    // মৃদু গভীরতা ও ছন্দময় ডানা ঝাপটানোর আধুনিক পাখির ঝাঁক
+    const birds: Bird[] = Array.from({ length: 7 }, (_, idx) => {
+      const layer = idx % 3;
+      const scale = layer === 0 ? rand(0.65, 0.85) : layer === 1 ? rand(0.9, 1.1) : rand(1.15, 1.35);
+      return {
+        x: Math.random(),
+        y: rand(0.08, 0.27),
+        speed: (0.016 + scale * 0.012) * rand(0.9, 1.12),
+        flap: rand(0, Math.PI * 2),
+        flapSpeed: rand(5.8, 7.6),
+        scale,
+        alpha: 0.34 + scale * 0.28,
+        tilt: rand(-0.08, 0.06),
+      };
+    });
     const particles: Particle[] = Array.from({ length: 28 }, () => ({
       x: Math.random(),
       y: Math.random(),
@@ -122,21 +186,12 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
     let meteor: Meteor | null = null;
     let nextMeteor = performance.now() + rand(3000, 8000);
 
-    const cloudColor = (p: SkyPhase) =>
-      p === "sunset"
-        ? "255,196,140"
-        : p === "dawn"
-          ? "255,220,194"
-          : p === "day"
-            ? "240,252,255"
-            : "190,220,210";
-
     let raf = 0;
     let last = performance.now();
     const draw = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { phase: p, minutes: m, sunrise: sr, maghrib: mg } = stateRef.current;
+      const { phase: p, skyOverride: ov, minutes: m, sunrise: sr, maghrib: mg } = stateRef.current;
       ctx.clearRect(0, 0, w, h);
 
       // তারা (রাত/ভোর/সূর্যাস্ত)
@@ -191,10 +246,17 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
       }
 
       // সূর্য (সকাল/সূর্যোদয় পূর্ব -> পশ্চিম সূর্যাস্ত) অথবা চাঁদ (সূর্যাস্ত পূর্ব -> পশ্চিম ভোর)
-      const isDaytime = m >= sr && m <= mg;
+      const locked = ov !== "auto";
+      const isDaytime = locked ? p !== "night" : m >= sr && m <= mg;
       if (isDaytime) {
-        const sunU = (m - sr) / Math.max(1, mg - sr);
-        const pos = arcPosition(sunU, w, h);
+        const sunU = locked
+          ? p === "dawn"
+            ? 0.08
+            : p === "sunset"
+              ? 0.92
+              : 0.45
+          : (m - sr) / Math.max(1, mg - sr);
+        const pos = arcPosition(sunU, w, h, circleBounds);
         const nearHorizon = 1 - Math.sin(sunU * Math.PI); // 0 দুপুরে, 1 দিগন্তে
         ctx.save();
         ctx.globalAlpha = pos.alpha;
@@ -223,8 +285,8 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
       } else {
         const nightDuration = 1440 - mg + sr;
         const elapsed = m > mg ? m - mg : 1440 - mg + m;
-        const moonU = elapsed / Math.max(1, nightDuration);
-        const pos = arcPosition(moonU, w, h);
+        const moonU = locked ? 0.48 : elapsed / Math.max(1, nightDuration);
+        const pos = arcPosition(moonU, w, h, circleBounds);
 
         ctx.save();
         ctx.globalAlpha = pos.alpha;
@@ -248,51 +310,65 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
         ctx.restore();
       }
 
-      // মেঘ
-      const cc = cloudColor(p);
-      for (const c of clouds) {
-        if (!reduced) {
-          c.x += c.speed * dt;
-          if (c.x > 1.25) c.x = -0.25;
-        }
-        const cx = c.x * w;
-        const cy = c.y * h;
-        const s = (c.scale * Math.min(w, 520)) / 6;
-        ctx.fillStyle = `rgba(${cc},${p === "night" ? c.alpha * 0.5 : c.alpha})`;
-        for (const [ox, oy, r] of [
-          [0, 0, 0.5],
-          [0.42, 0.06, 0.36],
-          [-0.42, 0.08, 0.34],
-          [0.16, -0.14, 0.34],
-        ] as const) {
-          ctx.beginPath();
-          ctx.ellipse(cx + ox * s, cy + oy * s, r * s, r * s * 0.42, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // পাখি (দিনে ও সূর্যাস্তে)
-      if (p === "day" || p === "sunset") {
-        ctx.strokeStyle = p === "day" ? "rgba(246,239,221,0.48)" : "rgba(25,24,18,0.58)";
-        ctx.lineWidth = 1.6;
-        ctx.lineCap = "round";
+      // আধুনিক গ্লাইডিং পাখির ঝাঁক (ভোর, দিন ও সূর্যাস্তে)
+      if (p === "dawn" || p === "day" || p === "sunset") {
+        const birdRgb =
+          p === "sunset"
+            ? "30,18,24"
+            : p === "dawn"
+              ? "255,232,214"
+              : "248,250,252";
         for (const b of birds) {
           if (!reduced) {
             b.x += b.speed * dt;
-            b.flap += dt * 9;
-            if (b.x > 1.08) {
-              b.x = -0.08;
-              b.y = rand(0.1, 0.34);
+            b.flap += dt * b.flapSpeed;
+            if (b.x > 1.1) {
+              b.x = -0.1;
+              b.y = rand(0.08, 0.27);
             }
           }
+          // ডানা ঝাপটানোর মাঝে হালকা গ্লাইড মোশন
+          const beat = Math.sin(b.flap);
+          const wingY = beat * 4.6 * b.scale;
+          const span = (10.5 - Math.abs(beat) * 1.4) * b.scale;
           const bx = b.x * w;
-          const by = b.y * h + Math.sin(b.flap * 0.5) * 3;
-          const wing = 7 + Math.sin(b.flap) * 3.5;
+          const by = b.y * h - beat * 1.8 * b.scale;
+
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(b.tilt + beat * 0.05);
+          ctx.strokeStyle = `rgba(${birdRgb},${b.alpha.toFixed(2)})`;
+          ctx.fillStyle = `rgba(${birdRgb},${b.alpha.toFixed(2)})`;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = 1.65 * b.scale;
+
+          // মসৃণ দ্বি-খাঁজ ডানা (gull/swallow স্টাইল সিলুয়েট)
           ctx.beginPath();
-          ctx.moveTo(bx - wing, by - Math.abs(Math.sin(b.flap)) * 3);
-          ctx.quadraticCurveTo(bx - wing / 2, by + 2, bx, by);
-          ctx.quadraticCurveTo(bx + wing / 2, by + 2, bx + wing, by - Math.abs(Math.sin(b.flap)) * 3);
+          ctx.moveTo(-span, -wingY);
+          ctx.bezierCurveTo(
+            -span * 0.58,
+            -wingY * 1.18 - 2.2 * b.scale,
+            -span * 0.24,
+            -2.4 * b.scale,
+            0,
+            0,
+          );
+          ctx.bezierCurveTo(
+            span * 0.24,
+            -2.4 * b.scale,
+            span * 0.58,
+            -wingY * 1.18 - 2.2 * b.scale,
+            span,
+            -wingY,
+          );
           ctx.stroke();
+
+          // ছোট মসৃণ বডি ফোঁটা
+          ctx.beginPath();
+          ctx.ellipse(0, 0.4 * b.scale, 1.8 * b.scale, 0.9 * b.scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
       }
 
@@ -320,8 +396,9 @@ export default function Sky({ phase, minutes, sunrise, maghrib }: SkyProps) {
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
+      observer?.disconnect();
     };
-  }, []);
+  }, [avoidRef]);
 
   return (
     <>

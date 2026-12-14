@@ -8,6 +8,7 @@ import { formatDateBn, formatTimeBn } from "@/lib/format";
 import type { StorageStatus } from "@/lib/kv-store";
 import {
   APP_THEMES,
+  SKY_MODES,
   isValidHHMM,
   minutesToHHMM,
   sanitizeSiteState,
@@ -83,6 +84,9 @@ function getChangedSections(saved: SiteState, draft: SiteState): string[] {
   }
   if (JSON.stringify(saved.features) !== JSON.stringify(draft.features)) {
     changes.push("থিম ও ফিচার টগল");
+  }
+  if (saved.demo.skyOverride !== draft.demo.skyOverride) {
+    changes.push("আকাশের মোড");
   }
   if (JSON.stringify(saved.branding) !== JSON.stringify(draft.branding)) {
     changes.push("ব্র্যান্ডিং, নোটিশ ও QR লিংক");
@@ -177,7 +181,12 @@ export default function AdminPanel({
         const cleanPayload: SiteState = {
           ...payload,
           ramadan: { ...payload.ramadan, mode: "official" },
-          demo: { clockMode: "live", presetTime: "17:15", presetDay: null, skyOverride: "auto" },
+          demo: {
+            clockMode: "live",
+            presetTime: "17:15",
+            presetDay: null,
+            skyOverride: payload.demo.skyOverride,
+          },
         };
         const res = await fetch("/api/state", {
           method: "PUT",
@@ -450,6 +459,7 @@ export default function AdminPanel({
     draft.ramadan.scheduleMethod === "calculated" ? "স্বয়ংক্রিয়" : "জেলা ভিত্তিক";
 
   const activeThemeObj = APP_THEMES.find((t) => t.id === draft.features.theme) ?? APP_THEMES[0];
+  const activeSkyObj = SKY_MODES.find((s) => s.id === draft.demo.skyOverride) ?? SKY_MODES[0];
 
   return (
     <div className="app-shell pb-32" data-theme={draft.features.theme}>
@@ -595,7 +605,7 @@ export default function AdminPanel({
                   {activeThemeObj.label}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[var(--cream-dim)]">
-                  নোটিশ: {draft.branding.noticeEnabled ? "চালু" : "বন্ধ"}
+                  আকাশ: {activeSkyObj.label} · নোটিশ: {draft.branding.noticeEnabled ? "চালু" : "বন্ধ"}
                 </p>
               </button>
             </section>
@@ -1014,6 +1024,41 @@ export default function AdminPanel({
                       }}
                     />
                     <span className="mt-1.5 block text-[11px] font-semibold">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="panel space-y-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">আকাশের মোড (স্বয়ংক্রিয় বা স্থায়ী)</h2>
+                  <p className="text-xs text-[var(--cream-dim)]">
+                    স্বয়ংক্রিয় রাখলে সময়ের সাথে বদলাবে, অথবা নির্দিষ্ট মোড ফিক্স করে দিন
+                  </p>
+                </div>
+                <span className="chip">{activeSkyObj.label}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                {SKY_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      updateDraft((p) => ({ ...p, demo: { ...p.demo, skyOverride: m.id } }))
+                    }
+                    className={`rounded-2xl border p-2.5 text-center transition ${
+                      draft.demo.skyOverride === m.id
+                        ? "border-[var(--gold)] bg-white/10"
+                        : "border-white/10 bg-black/20 hover:border-white/25"
+                    }`}
+                  >
+                    <span
+                      className="mx-auto block h-6 w-6 rounded-full border border-white/40"
+                      style={{ background: m.gradient }}
+                    />
+                    <span className="mt-1.5 block text-[11px] font-semibold">{m.label}</span>
+                    <span className="mt-0.5 block text-[9px] text-[var(--cream-dim)]">{m.hint}</span>
                   </button>
                 ))}
               </div>

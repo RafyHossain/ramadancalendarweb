@@ -69,6 +69,7 @@ export default function App({
     () => districtBySlug(initialDistrictSlug) ?? districtBySlug("dhaka")!,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const countdownRingRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => (initialNowMs ? new Date(initialNowMs) : new Date()));
   const [reminderOn, setReminderOn] = useState(false);
   const notifiedRef = useRef<Set<string>>(new Set());
@@ -284,9 +285,11 @@ export default function App({
           {state.features.skyAnimation && (
             <Sky
               phase={skyPhase}
+              skyOverride={state.demo.skyOverride}
               minutes={dhNow.minutes}
               sunrise={today.sunrise}
               maghrib={today.maghrib}
+              avoidRef={countdownRingRef}
             />
           )}
 
@@ -350,6 +353,7 @@ export default function App({
 
             {/* অ্যানালগ ঘড়ি-স্টাইল স্বচ্ছ কাউন্টডাউন রিং */}
             <div
+              ref={countdownRingRef}
               className="relative mt-3"
               style={{ width: "min(308px, 80vw)", aspectRatio: "1" }}
               role="timer"
