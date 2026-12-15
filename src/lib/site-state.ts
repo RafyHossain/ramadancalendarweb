@@ -131,6 +131,7 @@ export interface DistrictOffset {
 
 export interface SiteState {
   updatedAt: string;
+  officialDhakaDiv2027Applied?: boolean;
   branding: {
     appName: string;
     appNameBn: string;
@@ -329,6 +330,7 @@ export function generateCalculatedScheduleForAllDistricts(
 
 export const DEFAULT_SITE_STATE: SiteState = {
   updatedAt: "2026-12-14T00:00:00.000Z",
+  officialDhakaDiv2027Applied: true,
   branding: {
     appName: CONFIG.appName,
     appNameBn: CONFIG.appNameBn,
@@ -612,5 +614,8 @@ export function sanitizeSiteState(input: unknown): SiteState {
     },
     districtOffsets: cleanOffsets,
     times: cleanTimes,
+    ...(typeof raw.officialDhakaDiv2027Applied === "boolean"
+      ? { officialDhakaDiv2027Applied: raw.officialDhakaDiv2027Applied }
+      : {}),
   };
 }
