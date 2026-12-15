@@ -352,12 +352,15 @@ export default function DistrictMap({ district, now, state }: Props) {
   }, [divFilter, zoomScale, bubbles, detail.slug]);
 
   const nowMin = ((dh.minutes % 1440) + 1440) % 1440;
-  const iftarStartedCount = isRamadanActive
-    ? bubbles.filter((b) => {
-        const t = districtTimes.map.get(b.district.slug)!;
-        return nowMin >= t.iftar;
-      }).length
-    : 0;
+  const iftarStartedCount =
+    wavePlaying && waveLineX !== null
+      ? bubbles.filter((b) => b.x >= waveLineX).length
+      : isRamadanActive
+        ? bubbles.filter((b) => {
+            const t = districtTimes.map.get(b.district.slug)!;
+            return nowMin >= t.iftar;
+          }).length
+        : 0;
   const sehriEndedCount = isRamadanActive
     ? bubbles.filter((b) => {
         const t = districtTimes.map.get(b.district.slug)!;
@@ -582,7 +585,7 @@ export default function DistrictMap({ district, now, state }: Props) {
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/30">
             <div
-              className="h-full rounded-full bg-[var(--gold)] transition-all duration-500"
+              className={`h-full rounded-full bg-[var(--gold)] transition-all ${wavePlaying ? "duration-75" : "duration-500"}`}
               style={{ width: `${Math.round((iftarStartedCount / DISTRICTS.length) * 100)}%` }}
             />
           </div>

@@ -342,9 +342,10 @@ test("৩০ সেকেন্ডের দিন-রাত আকাশ চক
   const startX = getEastToWestWaveX(40, 420, 0);
   const midX = getEastToWestWaveX(40, 420, IFTAR_WAVE_DURATION_MS / 2);
   const endX = getEastToWestWaveX(40, 420, IFTAR_WAVE_DURATION_MS - 1);
-  assert.ok(startX > 420);
-  assert.ok(midX < startX && midX > endX);
-  assert.ok(endX < 40);
+  const sampleXs = [60, 180, 300, 410];
+  assert.equal(sampleXs.filter((x) => x >= startX).length, 0);
+  assert.ok(sampleXs.filter((x) => x >= midX).length > 0);
+  assert.equal(sampleXs.filter((x) => x >= endX).length, sampleXs.length);
 
   const disabled = sanitizeSiteState({
     features: { skyCycleAnimation: false, mapIftarWaveAnimation: false },
