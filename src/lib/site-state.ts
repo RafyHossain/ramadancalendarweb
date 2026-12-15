@@ -1,6 +1,7 @@
 import { CONFIG } from "./config";
 import { DISTRICTS, districtBySlug, type District } from "./districts";
 import { OFFICIAL_DHAKA_DIVISION_TIMES } from "./official-dhaka-division";
+import { OFFICIAL_KHULNA_DIVISION_TIMES } from "./official-khulna-division";
 import { calculateDayTimes } from "./prayer";
 
 export type TimeMode = "demo" | "calculated" | "official";
@@ -132,6 +133,7 @@ export interface DistrictOffset {
 export interface SiteState {
   updatedAt: string;
   officialDhakaDiv2027Applied?: boolean;
+  officialKhulnaDiv2027Applied?: boolean;
   branding: {
     appName: string;
     appNameBn: string;
@@ -309,7 +311,10 @@ export function generateCalculatedScheduleForAllDistricts(
   const result: Record<string, Record<string, DistrictDayTime>> = {};
   for (const d of DISTRICTS) {
     const daysMap: Record<string, DistrictDayTime> = {};
-    const official = ramadanStart === "2027-02-09" ? OFFICIAL_DHAKA_DIVISION_TIMES[d.slug] : undefined;
+    const official =
+      ramadanStart === "2027-02-09"
+        ? OFFICIAL_DHAKA_DIVISION_TIMES[d.slug] ?? OFFICIAL_KHULNA_DIVISION_TIMES[d.slug]
+        : undefined;
     for (let day = 1; day <= ramadanDays; day++) {
       const offDay = official?.[String(day)];
       if (offDay) {
@@ -331,6 +336,7 @@ export function generateCalculatedScheduleForAllDistricts(
 export const DEFAULT_SITE_STATE: SiteState = {
   updatedAt: "2026-12-14T00:00:00.000Z",
   officialDhakaDiv2027Applied: true,
+  officialKhulnaDiv2027Applied: true,
   branding: {
     appName: CONFIG.appName,
     appNameBn: CONFIG.appNameBn,
@@ -616,6 +622,9 @@ export function sanitizeSiteState(input: unknown): SiteState {
     times: cleanTimes,
     ...(typeof raw.officialDhakaDiv2027Applied === "boolean"
       ? { officialDhakaDiv2027Applied: raw.officialDhakaDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialKhulnaDiv2027Applied === "boolean"
+      ? { officialKhulnaDiv2027Applied: raw.officialKhulnaDiv2027Applied }
       : {}),
   };
 }

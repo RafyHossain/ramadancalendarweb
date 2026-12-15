@@ -13,6 +13,7 @@ import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus, kvAcquireLock, kvReleaseLock } from "../src/lib/kv-store";
 import { OFFICIAL_DHAKA_DIVISION_TIMES } from "../src/lib/official-dhaka-division";
+import { OFFICIAL_KHULNA_DIVISION_TIMES } from "../src/lib/official-khulna-division";
 import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
 import { sanitizeVisitorId, isBotUserAgent, recordVisit, getAnalyticsSummary } from "../src/lib/analytics-server";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -496,4 +497,24 @@ test("ঢাকা বিভাগের ১৩ জেলার অফিসি�
   assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.narayanganj["17"], { sehri: "05:07", iftar: "17:59" });
   assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.faridpur["10"], { sehri: "05:14", iftar: "17:59" });
   assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.rajbari["1"], { sehri: "05:20", iftar: "17:55" });
+});
+
+test("খুলনা বিভাগের ১০ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const khulnaSlugs = districtsOfDivision("khulna").map((d) => d.slug);
+  assert.equal(khulnaSlugs.length, 10);
+  for (const slug of khulnaSlugs) {
+    const days = OFFICIAL_KHULNA_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.khulna["7"], { sehri: "05:17", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.chuadanga["4"], { sehri: "05:22", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.jhenaidah["4"], { sehri: "05:21", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.magura["8"], { sehri: "05:17", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.meherpur["4"], { sehri: "05:23", iftar: "17:59" });
 });
