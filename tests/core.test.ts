@@ -12,6 +12,7 @@ import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus, kvAcquireLock, kvReleaseLock } from "../src/lib/kv-store";
+import { OFFICIAL_DHAKA_DIVISION_TIMES } from "../src/lib/official-dhaka-division";
 import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
 import { sanitizeVisitorId, isBotUserAgent, recordVisit, getAnalyticsSummary } from "../src/lib/analytics-server";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -475,4 +476,24 @@ test("পুশ লক ও ব্যর্থ হলে রিলিজ (রি�
   } finally {
     rmSync(path.join(process.cwd(), "src", "data", "test-push-lock.json"), { force: true });
   }
+});
+
+test("ঢাকা বিভাগের ১৩ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const dhakaSlugs = districtsOfDivision("dhaka").map((d) => d.slug);
+  assert.equal(dhakaSlugs.length, 13);
+  for (const slug of dhakaSlugs) {
+    const days = OFFICIAL_DHAKA_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.dhaka["1"], { sehri: "05:18", iftar: "17:52" });
+  assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.dhaka["30"], { sehri: "04:57", iftar: "18:07" });
+  assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.narayanganj["17"], { sehri: "05:07", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.faridpur["10"], { sehri: "05:14", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_DHAKA_DIVISION_TIMES.rajbari["1"], { sehri: "05:20", iftar: "17:55" });
 });

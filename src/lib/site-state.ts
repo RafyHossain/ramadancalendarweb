@@ -1,5 +1,6 @@
 import { CONFIG } from "./config";
 import { DISTRICTS, districtBySlug, type District } from "./districts";
+import { OFFICIAL_DHAKA_DIVISION_TIMES } from "./official-dhaka-division";
 import { calculateDayTimes } from "./prayer";
 
 export type TimeMode = "demo" | "calculated" | "official";
@@ -307,13 +308,19 @@ export function generateCalculatedScheduleForAllDistricts(
   const result: Record<string, Record<string, DistrictDayTime>> = {};
   for (const d of DISTRICTS) {
     const daysMap: Record<string, DistrictDayTime> = {};
+    const official = ramadanStart === "2027-02-09" ? OFFICIAL_DHAKA_DIVISION_TIMES[d.slug] : undefined;
     for (let day = 1; day <= ramadanDays; day++) {
-      const date = addIsoDays(ramadanStart, day - 1);
-      const calc = calculateDayTimes(date, d.lat, d.lon);
-      daysMap[String(day)] = {
-        sehri: minutesToHHMM(calc.sehriEnd),
-        iftar: minutesToHHMM(calc.iftar),
-      };
+      const offDay = official?.[String(day)];
+      if (offDay) {
+        daysMap[String(day)] = { ...offDay };
+      } else {
+        const date = addIsoDays(ramadanStart, day - 1);
+        const calc = calculateDayTimes(date, d.lat, d.lon);
+        daysMap[String(day)] = {
+          sehri: minutesToHHMM(calc.sehriEnd),
+          iftar: minutesToHHMM(calc.iftar),
+        };
+      }
     }
     result[d.slug] = daysMap;
   }
