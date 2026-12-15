@@ -598,7 +598,9 @@ export default function App({
   // রিসেট হলে লাইন পূর্ণ (১) থাকে; সময় যত কম বাকি, লাইনও তত কমতে থাকে (০-এর দিকে)
   const remainingFraction =
     countdown.phase === "after-ramadan" ? 0 : Math.max(0, Math.min(1, 1 - countdown.progress));
-  const secAngle = ((effectiveNow.getSeconds() * 6 - 90) * Math.PI) / 180;
+  const secValue = effectiveNow.getSeconds();
+  const secDeg = secValue * 6;
+  const secAngle = ((secDeg - 90) * Math.PI) / 180;
   const secX = (100 + 80.5 * Math.cos(secAngle)).toFixed(2);
   const secY = (100 + 80.5 * Math.sin(secAngle)).toFixed(2);
   const secInnerX = (100 + 73.5 * Math.cos(secAngle)).toFixed(2);
@@ -755,7 +757,7 @@ export default function App({
 
                 {/* মূল অগ্রগতি রিং */}
                 <g transform="rotate(-90 100 100)">
-                  <circle cx="100" cy="100" r={ringR} fill="none" stroke="rgba(244,247,246,0.14)" strokeWidth="6" />
+                  <circle cx="100" cy="100" r={ringR} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="6" />
                   <circle
                     cx="100"
                     cy="100"
@@ -766,16 +768,61 @@ export default function App({
                     strokeLinecap="round"
                     strokeDasharray={circumference}
                     strokeDashoffset={circumference * (1 - remainingFraction)}
-                    style={{ transition: "stroke-dashoffset 1s linear" }}
+                    style={{
+                      transition: "stroke-dashoffset 1s linear",
+                      filter: "drop-shadow(0 0 6px rgba(56, 189, 248, 0.35))",
+                    }}
                   />
                 </g>
                 <defs>
-                  <linearGradient id="ringRgb" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#22d3ee" />
-                    <stop offset="30%" stopColor="#3b82f6" />
-                    <stop offset="60%" stopColor="#a855f7" />
-                    <stop offset="85%" stopColor="#ec4899" />
-                    <stop offset="100%" stopColor="#10b981" />
+                  <linearGradient
+                    id="ringRgb"
+                    gradientUnits="userSpaceOnUse"
+                    x1="10"
+                    y1="10"
+                    x2="190"
+                    y2="190"
+                  >
+                    <animateTransform
+                      attributeName="gradientTransform"
+                      type="rotate"
+                      from="0 100 100"
+                      to="360 100 100"
+                      dur="8s"
+                      repeatCount="indefinite"
+                    />
+                    <stop offset="0%" stopColor="#5eead4">
+                      <animate
+                        attributeName="stop-color"
+                        values="#5eead4;#38bdf8;#a78bfa;#5eead4"
+                        dur="6s"
+                        repeatCount="indefinite"
+                      />
+                    </stop>
+                    <stop offset="35%" stopColor="#38bdf8">
+                      <animate
+                        attributeName="stop-color"
+                        values="#38bdf8;#818cf8;#f472b6;#38bdf8"
+                        dur="6s"
+                        repeatCount="indefinite"
+                      />
+                    </stop>
+                    <stop offset="70%" stopColor="#818cf8">
+                      <animate
+                        attributeName="stop-color"
+                        values="#818cf8;#fbbf24;#34d399;#818cf8"
+                        dur="6s"
+                        repeatCount="indefinite"
+                      />
+                    </stop>
+                    <stop offset="100%" stopColor="#fbbf24">
+                      <animate
+                        attributeName="stop-color"
+                        values="#fbbf24;#5eead4;#38bdf8;#fbbf24"
+                        dur="6s"
+                        repeatCount="indefinite"
+                      />
+                    </stop>
                   </linearGradient>
                 </defs>
               </svg>

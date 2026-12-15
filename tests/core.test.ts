@@ -463,12 +463,16 @@ test("ভিজিটর অ্যানালিটিক্স: ইউনি�
 
 test("পুশ লক ও ব্যর্থ হলে রিলিজ (রিট্রাই সাপোর্ট)", async () => {
   const lockKey = `test:push_lock:${Date.now()}`;
-  const first = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
-  const dup = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
-  assert.equal(first, true);
-  assert.equal(dup, false);
-  await kvReleaseLock(lockKey, "test-push-lock.json");
-  const afterRelease = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
-  assert.equal(afterRelease, true);
-  await kvReleaseLock(lockKey, "test-push-lock.json");
+  try {
+    const first = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+    const dup = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+    assert.equal(first, true);
+    assert.equal(dup, false);
+    await kvReleaseLock(lockKey, "test-push-lock.json");
+    const afterRelease = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+    assert.equal(afterRelease, true);
+    await kvReleaseLock(lockKey, "test-push-lock.json");
+  } finally {
+    rmSync(path.join(process.cwd(), "src", "data", "test-push-lock.json"), { force: true });
+  }
 });

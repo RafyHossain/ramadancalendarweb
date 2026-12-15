@@ -53,45 +53,206 @@ const MAX_RECIPIENT_CHARS = 32;
 const USERNAME_KEY = "ramadan-card-username";
 type ThemePalette = (typeof APP_THEMES)[number];
 
-function drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, pal: ThemePalette) {
-  const grad = ctx.createLinearGradient(0, 0, w * 0.25, h);
-  grad.addColorStop(0, pal.cardBgTop);
-  grad.addColorStop(0.5, pal.cardBgMid);
-  grad.addColorStop(1, pal.cardBgBottom);
-  ctx.fillStyle = grad;
+function createGoldGradient(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): CanvasGradient {
+  const g = ctx.createLinearGradient(x1, y1, x2, y2);
+  g.addColorStop(0, "#9a6d14");
+  g.addColorStop(0.35, "#d4af37");
+  g.addColorStop(0.65, "#f0cf70");
+  g.addColorStop(1, "#a67518");
+  return g;
+}
+
+function drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  // উষ্ণ আইভরি-ক্রিম ব্যাকগ্রাউন্ড
+  const bg = ctx.createLinearGradient(0, 0, w * 0.3, h);
+  bg.addColorStop(0, "#fdfbf7");
+  bg.addColorStop(0.5, "#f7f1e6");
+  bg.addColorStop(1, "#efe5d4");
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const auraTop = ctx.createRadialGradient(w * 0.5, h * 0.14, 10, w * 0.5, h * 0.14, w * 0.65);
-  auraTop.addColorStop(0, `${pal.accent}28`);
-  auraTop.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = auraTop;
-  ctx.fillRect(0, 0, w, h);
-
-  const auraBottom = ctx.createRadialGradient(w * 0.5, h * 0.88, 10, w * 0.5, h * 0.88, w * 0.6);
-  auraBottom.addColorStop(0, `${pal.primary}33`);
-  auraBottom.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = auraBottom;
-  ctx.fillRect(0, 0, w, h);
-
-  let seed = 42;
-  const rand = () => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed / 2147483648;
-  };
-  ctx.fillStyle = pal.cardText;
-  for (let i = 0; i < 80; i++) {
-    ctx.globalAlpha = 0.18 + rand() * 0.55;
-    ctx.beginPath();
-    ctx.arc(rand() * w, rand() * h * 0.65, 1 + rand() * 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = `${pal.accent}4d`;
-  ctx.lineWidth = 2.5;
+  // মাঝখানের এলিভেটেড সাদা কার্ড শিট (নরম ছায়াসহ)
+  ctx.save();
+  ctx.shadowColor = "rgba(138, 102, 42, 0.14)";
+  ctx.shadowBlur = 44;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = "#fffdf9";
   ctx.beginPath();
-  ctx.roundRect(36, 36, w - 72, h - 72, 48);
+  ctx.roundRect(42, 42, w - 84, h - 84, 42);
+  ctx.fill();
+  ctx.restore();
+
+  // আল্ট্রা-থিন মেটালিক গোল্ড বর্ডার
+  ctx.strokeStyle = createGoldGradient(ctx, 42, 42, w - 42, h - 42);
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(42, 42, w - 84, h - 84, 42);
   ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  color: string | CanvasGradient,
+) {
+  const innerR = outerR * 0.42;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const x = cx + r * Math.cos(angle);
+    const y = cy + r * Math.sin(angle);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLantern(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  topY: number,
+  scale: number,
+  gold: CanvasGradient,
+) {
+  ctx.save();
+  ctx.translate(cx, topY);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = gold;
+  ctx.fillStyle = gold;
+  ctx.lineWidth = 2.2;
+
+  // রিং
+  ctx.beginPath();
+  ctx.arc(0, 6, 5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // গম্বুজ ও ছাদ
+  ctx.beginPath();
+  ctx.moveTo(-18, 28);
+  ctx.quadraticCurveTo(0, 8, 18, 28);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillRect(-21, 28, 42, 4);
+
+  // লণ্ঠনের বডি
+  ctx.strokeRect(-17, 32, 34, 46);
+  // ভেতরের ৩টি খিলান/জানালা
+  for (const wx of [-9, 0, 9]) {
+    ctx.beginPath();
+    ctx.roundRect(wx - 3.5, 39, 7, 32, 3.5);
+    ctx.stroke();
+  }
+
+  // নিচের বেস ও ট্যাসেল
+  ctx.fillRect(-20, 78, 40, 4);
+  ctx.beginPath();
+  ctx.moveTo(-10, 82);
+  ctx.lineTo(10, 82);
+  ctx.lineTo(0, 94);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 98, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOrnateCrescentAndLanterns(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  withLanterns = true,
+) {
+  const gold = createGoldGradient(ctx, cx - r, cy - r, cx + r, cy + r);
+  ctx.save();
+
+  // চাঁদের ভেতরের ফিলিগ্রি ক্লিপ এরিয়া
+  const innerOffsetX = r * 0.34;
+  const innerOffsetY = -r * 0.14;
+  const innerR = r * 0.86;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.arc(cx + innerOffsetX, cy + innerOffsetY, innerR, 0, Math.PI * 2, true);
+  ctx.save();
+  ctx.clip("evenodd");
+
+  // চাঁদের বডিতে হালকা সোনালি আভা
+  ctx.fillStyle = "rgba(212, 175, 55, 0.08)";
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+  // সূক্ষ্ম ফিলিগ্রি অর্ধবৃত্ত ও পাপড়ি প্যাটার্ন
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = Math.max(1.8, r * 0.014);
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 13) * Math.PI * 1.4 + Math.PI * 0.48;
+    const px = cx + Math.cos(angle) * (r * 0.82);
+    const py = cy + Math.sin(angle) * (r * 0.82);
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.08, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // চাঁদের বাইরের ও ভেতরের সোনালি আউটলাইন
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = Math.max(3, r * 0.024);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0.2 * Math.PI, 1.56 * Math.PI, false);
+  ctx.stroke();
+
+  ctx.lineWidth = Math.max(2.4, r * 0.018);
+  ctx.beginPath();
+  ctx.arc(cx + innerOffsetX, cy + innerOffsetY, innerR, 0.3 * Math.PI, 1.46 * Math.PI, false);
+  ctx.stroke();
+
+  if (withLanterns) {
+    // ঝুলন্ত লণ্ঠন ও তারা (বাম, মাঝখান, ডান)
+    const items: Array<{ dx: number; topOff: number; len: number; kind: "lantern" | "star"; scale: number }> = [
+      { dx: -r * 0.52, topOff: r * 0.84, len: r * 0.24, kind: "lantern", scale: r / 170 },
+      { dx: -r * 0.26, topOff: r * 0.94, len: r * 0.34, kind: "star", scale: r / 170 },
+      { dx: 0, topOff: r * 0.99, len: r * 0.42, kind: "lantern", scale: (r / 170) * 1.24 },
+      { dx: r * 0.27, topOff: r * 0.94, len: r * 0.32, kind: "star", scale: r / 170 },
+      { dx: r * 0.54, topOff: r * 0.82, len: r * 0.22, kind: "lantern", scale: r / 170 },
+    ];
+    for (const item of items) {
+      const ix = cx + item.dx;
+      const startY = cy + item.topOff;
+      const endY = startY + item.len;
+      ctx.strokeStyle = gold;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ix, startY);
+      ctx.lineTo(ix, endY);
+      ctx.stroke();
+      if (item.kind === "lantern") {
+        drawLantern(ctx, ix, endY, item.scale, gold);
+      } else {
+        drawStar(ctx, ix, endY + 12 * item.scale, 14 * item.scale, gold);
+      }
+    }
+  }
+
+  ctx.restore();
 }
 
 function drawCrescent(
@@ -260,44 +421,53 @@ function drawCardFooter(
   fontFamily: string,
   w: number,
   h: number,
-  pal: ThemePalette,
   qrUrl: string,
 ) {
-  const leftX = 80;
-  const qrSize = 84;
-  const gap = 18;
-  const dividerY = h - 170;
+  const leftX = 84;
+  const qrSize = 124;
+  const gap = 22;
+  const dividerY = h - 208;
+  const ink = "#2c2214";
 
-  ctx.strokeStyle = `${pal.accent}33`;
+  ctx.strokeStyle = "rgba(184, 134, 11, 0.28)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(leftX, dividerY);
   ctx.lineTo(w - leftX, dividerY);
   ctx.stroke();
 
-  // নিচের মাঝখানে (Middle) Try your card সেকশন: ছোট QR কোড + Try your card + Visit link
+  // ডাউনলোডের সময় নিচের মাঝখানে Try your card সেকশন: বড় QR কোড + Scan for try your card + Or visit
   const rawDisplay = qrUrl.replace(/^https?:\/\//i, "");
-  const shortDisplay = rawDisplay.length > 36 ? `${rawDisplay.slice(0, 35)}…` : rawDisplay;
-  const visitText = `Visit: ${shortDisplay}`;
+  const shortDisplay = rawDisplay.length > 34 ? `${rawDisplay.slice(0, 33)}…` : rawDisplay;
+  const titleText = "Scan for try your card";
+  const visitText = `Or visit: ${shortDisplay}`;
 
-  ctx.font = `700 28px ${fontFamily}`;
-  const titleW = ctx.measureText("Try your card").width;
-  ctx.font = `500 20px ${fontFamily}`;
+  ctx.font = `700 26px ${fontFamily}`;
+  const titleW = ctx.measureText(titleText).width;
+  ctx.font = `500 21px ${fontFamily}`;
   const visitW = ctx.measureText(visitText).width;
 
   const groupW = qrSize + gap + Math.max(titleW, visitW);
   const startX = Math.max(leftX, (w - groupW) / 2);
-  const qrY = dividerY + 34;
+  const qrY = dividerY + 28;
+
+  ctx.fillStyle = "#f9f3e8";
+  ctx.beginPath();
+  ctx.roundRect(startX - 18, qrY - 12, groupW + 36, qrSize + 24, 24);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(184, 134, 11, 0.35)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
 
   drawQrCode(ctx, qrUrl, startX, qrY, qrSize);
   drawText(
     ctx,
     fontFamily,
-    "Try your card",
+    titleText,
     startX + qrSize + gap,
-    qrY + 34,
-    28,
-    pal.cardText,
+    qrY + 52,
+    26,
+    ink,
     700,
     "left",
   );
@@ -306,9 +476,9 @@ function drawCardFooter(
     fontFamily,
     visitText,
     startX + qrSize + gap,
-    qrY + 66,
-    20,
-    `${pal.cardText}b0`,
+    qrY + 88,
+    21,
+    "#6b5638",
     500,
     "left",
   );
@@ -327,6 +497,7 @@ interface RenderCardParams {
   state: SiteState;
   pal: ThemePalette;
   qrTargetUrl: string;
+  includeFooter?: boolean;
 }
 
 function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams) {
@@ -343,6 +514,7 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
     state,
     pal,
     qrTargetUrl,
+    includeFooter = false,
   } = params;
   const { w, h } = getCardDimensions(kind, format);
   if (canvas.width !== w) canvas.width = w;
@@ -357,79 +529,107 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
       : '"Noto Sans Bengali", sans-serif';
 
   const day = getRamadanDay(district, clampedDay, state);
-  drawBackdrop(ctx, w, h, pal);
+  drawBackdrop(ctx, w, h);
   const cx = w / 2;
-  const accent = pal.accent;
-  const ink = pal.cardText;
+  const goldInk = "#9a6d14";
+  const ink = "#2c2214";
+  const mutedInk = "#6e5a3d";
   const cleanUser = username.trim().replace(/^~+/, "");
   const isStory = format === "story";
+  void pal;
+
+  const sourceLabel = state.branding.disclaimerEnabled
+    ? "Source: ডেমো সময়সূচি"
+    : `Source: ${state.branding.sourceText.trim() || "ইসলামিক ফাউন্ডেশন"}`;
 
   if (kind === "today") {
-    const top = isStory ? 380 : 125;
-    drawCrescent(ctx, cx, top - 24, 28, accent);
+    const top = isStory ? 340 : 104;
+    drawOrnateCrescentAndLanterns(ctx, cx, top + 6, 46, false);
 
     const badgeText = `${formatRamadanDayBn(day.day)} · ${formatDateBn(day.date)}`;
-    ctx.font = `600 30px ${fontFamily}`;
-    const bw = Math.min(w - 160, ctx.measureText(badgeText).width + 72);
-    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.font = `600 28px ${fontFamily}`;
+    const bw = Math.min(w - 160, ctx.measureText(badgeText).width + 76);
+    ctx.fillStyle = "#faf3e4";
     ctx.beginPath();
-    ctx.roundRect(cx - bw / 2, top + 24, bw, 60, 30);
+    ctx.roundRect(cx - bw / 2, top + 68, bw, 56, 28);
     ctx.fill();
-    ctx.strokeStyle = `${accent}66`;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(184, 134, 11, 0.45)";
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    drawText(ctx, fontFamily, badgeText, cx, top + 64, 30, accent, 600);
+    drawText(ctx, fontFamily, badgeText, cx, top + 105, 28, goldInk, 600);
 
-    drawText(ctx, fontFamily, `${district.bn} জেলা`, cx, top + 174, 86, ink, 700);
-    drawText(ctx, fontFamily, "সেহরি ও ইফতারের সময়সূচি", cx, top + 234, 33, `${ink}b8`, 500);
+    drawText(ctx, fontFamily, `${district.bn} জেলা`, cx, top + 202, 82, ink, 700);
+    drawText(ctx, fontFamily, "সেহরি ও ইফতারের সময়সূচি", cx, top + 252, 30, mutedInk, 500);
+    drawText(ctx, fontFamily, sourceLabel, cx, top + 286, 21, mutedInk, 500);
 
-    const boxY = top + (isStory ? 320 : 280);
-    for (const [i, label, value] of [
-      [0, "সেহরি শেষ", formatTimeBn(day.sehriEnd)],
-      [1, "ইফতার", formatTimeBn(day.iftar)],
+    const boxY = top + (isStory ? 350 : 304);
+    const boxH = isStory ? 236 : 228;
+    for (const [i, label, value, sub] of [
+      [0, "সেহরি শেষ", formatTimeBn(day.sehriEnd), "ভোর রাত"],
+      [1, "ইফতার", formatTimeBn(day.iftar), "সন্ধ্যা"],
     ] as const) {
-      const bx = cx + (i === 0 ? -235 : 235);
-      ctx.fillStyle = "rgba(0,0,0,0.3)";
+      const bx = cx + (i === 0 ? -232 : 232);
+      const cardX = bx - 210;
+      ctx.save();
+      ctx.shadowColor = "rgba(138, 102, 42, 0.10)";
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = i === 1 ? "#fdf6e7" : "#ffffff";
       ctx.beginPath();
-      ctx.roundRect(bx - 210, boxY, 420, 240, 36);
+      ctx.roundRect(cardX, boxY, 420, boxH, 34);
       ctx.fill();
-      ctx.strokeStyle = i === 1 ? `${accent}99` : `${ink}2e`;
+      ctx.restore();
+
+      ctx.strokeStyle = i === 1 ? "rgba(184, 134, 11, 0.65)" : "rgba(184, 134, 11, 0.28)";
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      drawText(ctx, fontFamily, label, bx, boxY + 80, 36, `${ink}c8`, 500);
-      drawText(ctx, fontFamily, value, bx, boxY + 174, 66, i === 1 ? accent : ink, 700);
+      ctx.fillStyle = createGoldGradient(ctx, bx - 42, boxY + 20, bx + 42, boxY + 25);
+      ctx.beginPath();
+      ctx.roundRect(bx - 42, boxY + 20, 84, 5, 3);
+      ctx.fill();
+
+      drawText(ctx, fontFamily, label, bx, boxY + 76, 33, mutedInk, 600);
+      drawText(ctx, fontFamily, value, bx, boxY + 154, 66, i === 1 ? goldInk : ink, 700);
+      drawText(ctx, fontFamily, sub, bx, boxY + 198, 22, "#8c7553", 500);
     }
 
-    const statusText = message.trim() || "আল্লাহ আমাদের রোজা কবুল করুন";
+    const statusText = message.trim() || "আল্লাহ আমাদের রোজা কবুল করুন। আমিন।";
     const statusFit = fitWrappedBlock(
       ctx,
       fontFamily,
       statusText,
-      isStory ? 40 : 34,
-      26,
-      w - 160,
+      isStory ? 36 : 29,
+      22,
+      w - 200,
       600,
-      3,
+      isStory ? 3 : 2,
     );
     const statusStep = Math.round(statusFit.fontSize * 1.38);
-    const noteY =
-      boxY +
-      (statusFit.lines.length >= 2 ? (isStory ? 328 : 298) : isStory ? 345 : 316);
+    const quoteBoxY = boxY + (isStory ? 276 : 248);
+    const quoteBoxH = Math.max(88, statusFit.lines.length * statusStep + 34);
+    ctx.fillStyle = "#faf4e8";
+    ctx.beginPath();
+    ctx.roundRect(104, quoteBoxY, w - 208, quoteBoxH, 26);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(184, 134, 11, 0.32)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    const noteY = quoteBoxY + 48;
     statusFit.lines.forEach((line, idx) => {
-      drawText(ctx, fontFamily, line, cx, noteY + idx * statusStep, statusFit.fontSize, accent, 600);
+      drawText(ctx, fontFamily, line, cx, noteY + idx * statusStep, statusFit.fontSize, goldInk, 600);
     });
 
-    // স্ট্যাটাসের ঠিক নিচে ব্যবহারকারীর নাম
     if (cleanUser) {
-      const userY = noteY + (statusFit.lines.length - 1) * statusStep + (isStory ? 58 : 50);
+      const userY = quoteBoxY + quoteBoxH + (isStory ? 54 : 42);
       drawText(
         ctx,
         fontFamily,
         `~${cleanUser}`,
         cx,
         userY,
-        isStory ? 34 : 30,
+        isStory ? 33 : 29,
         ink,
         700,
       );
@@ -437,72 +637,98 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
   }
 
   if (kind === "month") {
-    const topOff = isStory ? 210 : 0;
-    const rowStep = isStory ? 64 : 54;
-    drawCrescent(ctx, cx, 94 + topOff, 24, accent);
-    drawText(ctx, fontFamily, `${district.bn} জেলা — রমজান সূচি`, cx, 174 + topOff, 52, accent, 700);
+    const topOff = isStory ? 180 : 0;
+    const rowStep = isStory ? 62 : 51;
+    drawOrnateCrescentAndLanterns(ctx, cx, 84 + topOff, 26, false);
+    drawText(ctx, fontFamily, "ইফতার ও সেহরির সময়সূচি", cx, 162 + topOff, 46, ink, 700);
+
+    const subLabel = `${district.bn} জেলা · ৩০ দিনের ক্যালেন্ডার`;
+    ctx.font = `600 23px ${fontFamily}`;
+    const subW = Math.min(w - 200, ctx.measureText(subLabel).width + 52);
+    ctx.fillStyle = "#faf2e1";
+    ctx.beginPath();
+    ctx.roundRect(cx - subW / 2, 180 + topOff, subW, 36, 18);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(184, 134, 11, 0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    drawText(ctx, fontFamily, subLabel, cx, 205 + topOff, 23, goldInk, 600);
+
+    drawText(ctx, fontFamily, sourceLabel, cx, 238 + topOff, 20, mutedInk, 500);
 
     const schedule = getSchedule(district, state);
     const colX = [cx - 246, cx + 246];
-    const headerY = 224 + topOff;
+    const headerY = 256 + topOff;
     for (const x of colX) {
-      ctx.fillStyle = `${pal.primary}44`;
+      ctx.fillStyle = "#f5e8cc";
       ctx.beginPath();
       ctx.roundRect(x - 224, headerY, 448, 46, 14);
       ctx.fill();
-      drawText(ctx, fontFamily, "দিন", x - 178, headerY + 32, 24, accent, 700);
-      drawText(ctx, fontFamily, "তারিখ", x - 76, headerY + 32, 24, accent, 700);
-      drawText(ctx, fontFamily, "সেহরি", x + 56, headerY + 32, 24, accent, 700);
-      drawText(ctx, fontFamily, "ইফতার", x + 168, headerY + 32, 24, accent, 700);
+      ctx.strokeStyle = "rgba(184, 134, 11, 0.4)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      drawText(ctx, fontFamily, "দিন", x - 178, headerY + 32, 24, goldInk, 700);
+      drawText(ctx, fontFamily, "তারিখ", x - 76, headerY + 32, 24, goldInk, 700);
+      drawText(ctx, fontFamily, "সেহরি", x + 56, headerY + 32, 24, goldInk, 700);
+      drawText(ctx, fontFamily, "ইফতার", x + 168, headerY + 32, 24, goldInk, 700);
     }
 
-    const listStartY = headerY + 94;
+    const listStartY = headerY + 86;
     schedule.forEach((d, i) => {
       const col = i < 15 ? 0 : 1;
       const row = i % 15;
       const y = listStartY + row * rowStep;
       const x = colX[col];
-      if (d.day === clampedDay) {
-        ctx.fillStyle = `${pal.primary}77`;
-        ctx.beginPath();
-        ctx.roundRect(x - 224, y - 34, 448, 46, 14);
-        ctx.fill();
-      } else if (row % 2 === 1) {
-        ctx.fillStyle = "rgba(255,255,255,0.03)";
+      if (row % 2 === 1) {
+        ctx.fillStyle = "rgba(184, 134, 11, 0.045)";
         ctx.beginPath();
         ctx.roundRect(x - 224, y - 34, 448, 46, 12);
         ctx.fill();
       }
       drawText(ctx, fontFamily, String(d.day), x - 178, y, 26, ink, 600);
-      drawText(ctx, fontFamily, formatDateBn(d.date, false), x - 76, y, 26, `${ink}e0`, 500);
+      drawText(ctx, fontFamily, formatDateBn(d.date, false), x - 76, y, 26, mutedInk, 500);
       drawText(ctx, fontFamily, formatTimeBn(d.sehriEnd).replace(" AM", ""), x + 56, y, 26, ink, 600);
-      drawText(ctx, fontFamily, formatTimeBn(d.iftar).replace(" PM", ""), x + 168, y, 26, accent, 700);
+      drawText(ctx, fontFamily, formatTimeBn(d.iftar).replace(" PM", ""), x + 168, y, 26, goldInk, 700);
     });
     if (cleanUser) {
-      drawText(ctx, fontFamily, `~${cleanUser}`, cx, isStory ? h - 240 : h - 196, 28, accent, 700);
+      drawText(ctx, fontFamily, `~${cleanUser}`, cx, isStory ? h - 246 : h - 236, 28, goldInk, 700);
     }
   }
 
   if (kind === "eid-wish") {
-    const crescentY = isStory ? 390 : 134;
-    const titleY = isStory ? 510 : 248;
-    const subY = isStory ? 580 : 308;
+    const crescentR = isStory ? 195 : 152;
+    const crescentY = isStory ? 440 : 232;
+
+    drawOrnateCrescentAndLanterns(ctx, cx, crescentY, crescentR, true);
+
+    // চাঁদের খোলা অংশের ভেতরে এলিগ্যান্ট Eid MUBARAK টাইপোগ্রাফি
+    const eidGold = createGoldGradient(ctx, cx - 120, crescentY - 60, cx + 120, crescentY + 60);
+    ctx.save();
+    ctx.fillStyle = eidGold;
+    ctx.textAlign = "center";
+    ctx.font = `italic 700 ${isStory ? 116 : 96}px Georgia, "Times New Roman", serif`;
+    ctx.fillText("Eid", cx + crescentR * 0.24, crescentY - crescentR * 0.02);
+    ctx.font = `700 ${isStory ? 28 : 24}px ${fontFamily}`;
+    ctx.fillText("M U B A R A K", cx + crescentR * 0.34, crescentY + crescentR * 0.22);
+    ctx.restore();
+
     const boxX = 96;
-    const boxY = isStory ? 660 : 362;
+    const boxY = isStory ? 960 : 582;
     const boxW = w - 192;
-    const boxH = isStory ? 440 : 370;
-    const eidBottomY = isStory ? 1240 : 830;
+    const boxH = isStory ? 380 : 236;
 
-    drawCrescent(ctx, cx, crescentY, isStory ? 38 : 34, accent);
-    drawText(ctx, fontFamily, "ঈদ মোবারক", cx, titleY, isStory ? 88 : 78, accent, 700);
-    drawText(ctx, fontFamily, "তাকাব্বালাল্লাহু মিন্না ওয়া মিনকুম", cx, subY, isStory ? 34 : 30, `${ink}c8`, 500);
-
-    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.save();
+    ctx.shadowColor = "rgba(138, 102, 42, 0.08)";
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, 38);
+    ctx.roundRect(boxX, boxY, boxW, boxH, 32);
     ctx.fill();
-    ctx.strokeStyle = `${accent}66`;
-    ctx.lineWidth = 2;
+    ctx.restore();
+
+    ctx.strokeStyle = "rgba(184, 134, 11, 0.42)";
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     const cleanRecipient = eidRecipient.trim();
@@ -516,36 +742,47 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
       ctx,
       fontFamily,
       rawWish,
-      isStory ? 40 : 36,
-      isStory ? 30 : 28,
-      boxW - 104,
+      isStory ? 36 : 31,
+      isStory ? 26 : 24,
+      boxW - 96,
       600,
-      4,
+      3,
     );
     const wishSize = wishFit.fontSize;
-    const lineStep = Math.round(wishSize * 1.42);
-    const recipientH = cleanRecipient ? 52 : 0;
+    const lineStep = Math.round(wishSize * 1.4);
+    const recipientH = cleanRecipient ? 48 : 0;
     const wishH = wishFit.lines.length * lineStep;
-    const userH = cleanUser ? 58 : 0;
+    const userH = cleanUser ? 50 : 0;
     const totalH = recipientH + wishH + userH;
 
     let curY = boxY + boxH / 2 - totalH / 2 + Math.round(wishSize * 0.9);
     if (cleanRecipient) {
-      drawText(ctx, fontFamily, `প্রিয় ${cleanRecipient},`, cx, curY, isStory ? 36 : 33, accent, 600);
-      curY += 52;
+      drawText(ctx, fontFamily, `প্রিয় ${cleanRecipient},`, cx, curY, isStory ? 34 : 30, goldInk, 700);
+      curY += 48;
     }
     for (const line of wishFit.lines) {
       drawText(ctx, fontFamily, line, cx, curY, wishSize, ink, 600);
       curY += lineStep;
     }
     if (cleanUser) {
-      drawText(ctx, fontFamily, `~${cleanUser}`, cx, curY + 6, isStory ? 36 : 32, accent, 700);
+      drawText(ctx, fontFamily, `~${cleanUser}`, cx, curY + 8, isStory ? 34 : 29, goldInk, 700);
     }
 
-    drawText(ctx, fontFamily, "ঈদ মোবারক", cx, eidBottomY, isStory ? 56 : 50, accent, 700);
+    drawText(
+      ctx,
+      fontFamily,
+      "তাকাব্বালাল্লাহু মিন্না ওয়া মিনকুম",
+      cx,
+      isStory ? boxY + boxH + 72 : boxY + boxH + 38,
+      isStory ? 30 : 25,
+      mutedInk,
+      500,
+    );
   }
 
-  drawCardFooter(ctx, fontFamily, w, h, pal, qrTargetUrl);
+  if (includeFooter) {
+    drawCardFooter(ctx, fontFamily, w, h, qrTargetUrl);
+  }
 }
 
 interface Props {
@@ -616,6 +853,7 @@ export default function CardsView({ district, selectedDay, state, onSelectDay }:
       state,
       pal,
       qrTargetUrl,
+      includeFooter: false,
     });
   }, [activeKind, cardFormat, district, clampedDay, username, message, eidPreset, eidCustomWish, eidRecipient, state, pal, qrTargetUrl]);
 
@@ -641,6 +879,7 @@ export default function CardsView({ district, selectedDay, state, onSelectDay }:
       state,
       pal,
       qrTargetUrl,
+      includeFooter: true,
     });
     const filename =
       activeKind === "eid-wish"
@@ -751,7 +990,7 @@ export default function CardsView({ district, selectedDay, state, onSelectDay }:
               id="card-status"
               rows={2}
               className="field !py-2 text-sm leading-relaxed"
-              placeholder="যেমন: আল্লাহ আমাদের রোজা কবুল করুন (সর্বোচ্চ 120 অক্ষর)"
+              placeholder="যেমন: আল্লাহ আমাদের রোজা কবুল করুন। আমিন। (সর্বোচ্চ 120 অক্ষর)"
               value={message}
               onChange={(e) => setMessage(e.target.value.slice(0, MAX_STATUS_CHARS))}
               maxLength={MAX_STATUS_CHARS}
