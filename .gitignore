@@ -7,3 +7,6 @@ out/
 .DS_Store
 tsconfig.tsbuildinfo
 src/data/admin-auth.json
+src/data/vapid-keys.json
+src/data/push-subscriptions.json
+src/data/push-sent.json

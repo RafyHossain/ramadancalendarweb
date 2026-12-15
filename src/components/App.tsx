@@ -49,6 +49,58 @@ function persistDistrictCookie(slug: string) {
   document.cookie = `${DISTRICT_COOKIE}=${encodeURIComponent(slug)}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const out = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function subscribeDevicePush(districtSlug: string): Promise<void> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const res = await fetch("/api/push/config", { cache: "no-store" });
+  if (!res.ok) return;
+  const cfg = (await res.json()) as { enabled?: boolean; publicKey?: string | null };
+  if (!cfg.enabled || !cfg.publicKey) return;
+
+  let reg = await navigator.serviceWorker.getRegistration();
+  if (!reg && process.env.NODE_ENV === "production") {
+    reg = await navigator.serviceWorker.register("/sw.js");
+  }
+  if (!reg) return;
+  const readyReg = await navigator.serviceWorker.ready.catch(() => reg);
+  if (!readyReg?.pushManager) return;
+
+  let sub = await readyReg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await readyReg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey),
+    });
+  }
+  await fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription: sub.toJSON(), district: districtSlug }),
+  });
+}
+
+async function unsubscribeDevicePush(): Promise<void> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager?.getSubscription();
+  if (!sub) return;
+  await fetch("/api/push/subscribe", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint: sub.endpoint }),
+  }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+}
+
 function SiteFooter({ state }: { state: SiteState }) {
   const showSource = state.branding.sourceEnabled && Boolean(state.branding.sourceText.trim());
   const showDisclaimer =
@@ -270,6 +322,9 @@ export default function App({
     setDistrict(d);
     window.localStorage.setItem(STORAGE_KEY, d.slug);
     persistDistrictCookie(d.slug);
+    if (reminderOn && state.push.enabled) {
+      void subscribeDevicePush(d.slug).catch(() => {});
+    }
   };
 
   const countdown = useMemo(() => getCountdown(district, effectiveNow, state), [district, effectiveNow, state]);
@@ -334,6 +389,11 @@ export default function App({
     if (reminderOn) {
       setReminderOn(false);
       window.localStorage.setItem(REMINDER_KEY, "off");
+      void unsubscribeDevicePush();
+      return;
+    }
+    if (!state.push.enabled) {
+      alert("অ্যাডমিন প্যানেল থেকে পুশ নোটিফিকেশন সাময়িকভাবে বন্ধ রাখা হয়েছে।");
       return;
     }
     if (!("Notification" in window)) {
@@ -347,30 +407,69 @@ export default function App({
     }
     setReminderOn(true);
     window.localStorage.setItem(REMINDER_KEY, "on");
+    void subscribeDevicePush(district.slug).catch(() => {});
   };
 
   useEffect(() => {
-    if (!state.features.showReminder) return;
+    if (!state.features.showReminder || !state.push.enabled) return;
     if (!reminderOn || !("Notification" in window) || Notification.permission !== "granted") return;
     const rawDayIndex = diffDays(state.ramadan.ramadanStart, dhNow.date) + 1;
     if (rawDayIndex < 1 || rawDayIndex > state.ramadan.ramadanDays) return;
     const lead = state.ramadan.reminderMinutesBefore;
     const day = getRamadanDay(district, rawDayIndex, state);
-    const checks: [string, number, string][] = [
-      ["sehri", day.sehriEnd, `সেহরি শেষ হতে ${bn(lead)} মিনিট বাকি (${district.bn})`],
-      ["iftar", day.iftar, `ইফতারের আর ${bn(lead)} মিনিট বাকি (${district.bn})`],
-    ];
-    for (const [key, minutes, body] of checks) {
-      const id = `${day.date}-${key}-${lead}`;
-      const diff = minutes - dhNow.minutes;
-      if (diff > lead - 0.5 && diff <= lead + 0.5 && !notifiedRef.current.has(id)) {
-        notifiedRef.current.add(id);
+    const checks: { id: string; tag: string; targetMin: number; title: string; body: string }[] = [];
+    if (state.push.notifyPreReminder && lead > 0) {
+      checks.push(
+        {
+          id: `${day.date}-pre-sehri-${lead}`,
+          tag: `ramadan-${day.date}-${district.slug}-pre-sehri`,
+          targetMin: day.sehriEnd - lead,
+          title: `সেহরির সময় সতর্কতা (${district.bn})`,
+          body: `সেহরি শেষ হতে ${bn(lead)} মিনিট বাকি · শেষ সময় ${formatTimeBn(day.sehriEnd)}`,
+        },
+        {
+          id: `${day.date}-pre-iftar-${lead}`,
+          tag: `ramadan-${day.date}-${district.slug}-pre-iftar`,
+          targetMin: day.iftar - lead,
+          title: `ইফতারের সময় সতর্কতা (${district.bn})`,
+          body: `ইফতার শুরু হতে ${bn(lead)} মিনিট বাকি · ইফতার ${formatTimeBn(day.iftar)}`,
+        },
+      );
+    }
+    if (state.push.notifyOnSehriEnd) {
+      checks.push({
+        id: `${day.date}-sehri-end`,
+        tag: `ramadan-${day.date}-${district.slug}-sehri-end`,
+        targetMin: day.sehriEnd,
+        title: `সেহরির সময় শেষ (${district.bn})`,
+        body: `${district.bn} জেলায় আজকের সেহরির সময় শেষ হয়েছে (${formatTimeBn(day.sehriEnd)})`,
+      });
+    }
+    if (state.push.notifyOnIftar) {
+      checks.push({
+        id: `${day.date}-iftar-start`,
+        tag: `ramadan-${day.date}-${district.slug}-iftar-start`,
+        targetMin: day.iftar,
+        title: `ইফতারের সময় শুরু (${district.bn})`,
+        body: `${district.bn} জেলায় এখন ইফতারের সময় (${formatTimeBn(day.iftar)}) — শুভ ইফতার!`,
+      });
+    }
+    for (const item of checks) {
+      const delta = dhNow.minutes - item.targetMin;
+      if (delta >= -0.45 && delta < 0.75 && !notifiedRef.current.has(item.id)) {
+        notifiedRef.current.add(item.id);
         navigator.serviceWorker?.ready
-          .then((reg) => reg.showNotification(state.branding.appName, { body, icon: "/icons/icon-192.png" }))
-          .catch(() => new Notification(state.branding.appName, { body }));
+          .then((reg) =>
+            reg.showNotification(item.title, {
+              body: item.body,
+              icon: "/icons/icon-192.png",
+              tag: item.tag,
+            }),
+          )
+          .catch(() => new Notification(item.title, { body: item.body, tag: item.tag }));
       }
     }
-  }, [dhNow.minutes, reminderOn, district, todayIndex, state]);
+  }, [dhNow.date, dhNow.minutes, reminderOn, district, state]);
 
   const ringR = 90;
   const circumference = 2 * Math.PI * ringR;
@@ -447,7 +546,7 @@ export default function App({
                 <span className="text-[10px] opacity-75">▾</span>
               </button>
 
-              {state.features.showReminder && (
+              {state.features.showReminder && state.push.enabled && (
                 <button
                   onClick={toggleReminder}
                   aria-pressed={reminderOn}

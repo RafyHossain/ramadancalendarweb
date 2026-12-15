@@ -100,6 +100,9 @@ function getChangedSections(saved: SiteState, draft: SiteState): string[] {
   if (JSON.stringify(saved.duas) !== JSON.stringify(draft.duas)) {
     changes.push("সেহরি ও ইফতারের দোয়া");
   }
+  if (JSON.stringify(saved.push) !== JSON.stringify(draft.push)) {
+    changes.push("পুশ নোটিফিকেশন সেটিংস");
+  }
   return changes;
 }
 
@@ -141,6 +144,16 @@ export default function AdminPanel({
   const [currentAdminEmail, setCurrentAdminEmail] = useState(adminEmail);
   const [nextEmail, setNextEmail] = useState(adminEmail);
   const [nextPassword, setNextPassword] = useState("");
+
+  // পুশ নোটিফিকেশন কন্ট্রোল ও টেস্ট
+  const [pushStats, setPushStats] = useState<{
+    subscriberCount: number;
+    cronSecret: string;
+    vapidConfigured: boolean;
+  } | null>(null);
+  const [pushSending, setPushSending] = useState(false);
+  const [pushTitle, setPushTitle] = useState("Ramadan Calendar");
+  const [pushBody, setPushBody] = useState("সেহরি ও ইফতারের সময়সূচি লাইভ আছে!");
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -188,6 +201,66 @@ export default function AdminPanel({
     window.addEventListener("focus", syncLatest);
     return () => window.removeEventListener("focus", syncLatest);
   }, [hasUnsavedChanges]);
+
+  const loadPushStats = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/push/admin?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        subscriberCount?: number;
+        cronSecret?: string;
+        vapidConfigured?: boolean;
+      };
+      setPushStats({
+        subscriberCount: Number(data.subscriberCount ?? 0),
+        cronSecret: String(data.cronSecret ?? ""),
+        vapidConfigured: Boolean(data.vapidConfigured),
+      });
+    } catch {
+      // ignore fetch error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPushStats();
+  }, [loadPushStats]);
+
+  const requestSendPush = () => {
+    setPendingConfirm({
+      title: "সাবস্ক্রাইবারদের পুশ নোটিফিকেশন পাঠাবেন?",
+      description: `মোট ${pushStats?.subscriberCount ?? 0}টি ডিভাইসে "${pushTitle}" নোটিফিকেশন পাঠানো হবে।`,
+      confirmLabel: "এখনই পাঠান",
+      tone: "gold",
+      onConfirm: async () => {
+        setPushSending(true);
+        try {
+          const res = await fetch("/api/push/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: pushTitle, body: pushBody, url: "/" }),
+          });
+          const data = (await res.json()) as {
+            sent?: number;
+            failed?: number;
+            removed?: number;
+            error?: string;
+          };
+          if (!res.ok) {
+            showToast(data.error ?? "পুশ পাঠানো যায়নি");
+            return;
+          }
+          showToast(
+            `সফল: ${data.sent ?? 0}টি ডিভাইসে পাঠানো হয়েছে${data.removed ? ` (${data.removed}টি মেয়াদোত্তীর্ণ মুছে ফেলা হয়েছে)` : ""}`,
+          );
+          void loadPushStats();
+        } catch {
+          showToast("পুশ পাঠাতে সমস্যা হয়েছে");
+        } finally {
+          setPushSending(false);
+        }
+      },
+    });
+  };
 
   const updateDraft = useCallback((updater: (prev: SiteState) => SiteState) => {
     setDraft((prev) => updater(prev));
@@ -717,6 +790,13 @@ export default function AdminPanel({
                     }))
                   }
                 />
+                <Toggle
+                  label="পুশ নোটিফিকেশন চালু"
+                  checked={draft.push.enabled}
+                  onChange={(v) =>
+                    updateDraft((p) => ({ ...p, push: { ...p.push, enabled: v } }))
+                  }
+                />
               </div>
             </section>
 
@@ -1039,6 +1119,119 @@ export default function AdminPanel({
                   />
                 </div>
               </div>
+            </section>
+
+            {/* ---------- পুশ নোটিফিকেশন কন্ট্রোল ---------- */}
+            <section className="panel space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">🔔 পুশ নোটিফিকেশন কন্ট্রোল</h2>
+                  <p className="text-[11px] text-[var(--cream-dim)]">
+                    অ্যাপ বন্ধ থাকলেও জেলা অনুযায়ী সেহরি ও ইফতারের পুশ অ্যালার্ট
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="chip">সাবস্ক্রাইবার: {pushStats?.subscriberCount ?? 0}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadPushStats()}
+                    className="btn-ghost !min-h-0 !px-2.5 !py-1 text-[11px]"
+                    title="রিফ্রেশ করুন"
+                  >
+                    ↻
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <Toggle
+                  label="পুশ নোটিফিকেশন চালু রাখুন"
+                  hint="বন্ধ করলে হোমের 🔔 বাটন ও অটো পুশ বন্ধ থাকবে"
+                  checked={draft.push.enabled}
+                  onChange={(v) =>
+                    updateDraft((p) => ({ ...p, push: { ...p.push, enabled: v } }))
+                  }
+                />
+                <Toggle
+                  label="আগাম রিমাইন্ডার পুশ"
+                  hint={`${draft.ramadan.reminderMinutesBefore} মিনিট আগে সতর্কতা পাঠাবে`}
+                  checked={draft.push.notifyPreReminder}
+                  onChange={(v) =>
+                    updateDraft((p) => ({ ...p, push: { ...p.push, notifyPreReminder: v } }))
+                  }
+                />
+                <Toggle
+                  label="সেহরি শেষ হওয়ার পুশ"
+                  hint="ঠিক সেহরি শেষের সময় নোটিফিকেশন যাবে"
+                  checked={draft.push.notifyOnSehriEnd}
+                  onChange={(v) =>
+                    updateDraft((p) => ({ ...p, push: { ...p.push, notifyOnSehriEnd: v } }))
+                  }
+                />
+                <Toggle
+                  label="ইফতার শুরু হওয়ার পুশ"
+                  hint="ঠিক ইফতার শুরু হলে নোটিফিকেশন যাবে"
+                  checked={draft.push.notifyOnIftar}
+                  onChange={(v) =>
+                    updateDraft((p) => ({ ...p, push: { ...p.push, notifyOnIftar: v } }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-white/10 bg-black/20 p-3">
+                <p className="text-xs font-bold">কাস্টম / টেস্ট পুশ পাঠান</p>
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="শিরোনাম (Title)"
+                  value={pushTitle}
+                  maxLength={80}
+                  onChange={(e) => setPushTitle(e.target.value)}
+                />
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="বার্তা (Message)"
+                  value={pushBody}
+                  maxLength={200}
+                  onChange={(e) => setPushBody(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={requestSendPush}
+                  disabled={pushSending}
+                  className="btn-gold w-full text-xs"
+                >
+                  {pushSending ? "পাঠানো হচ্ছে..." : "📤 সব সাবস্ক্রাইবারকে টেস্ট/কাস্টম পুশ পাঠান"}
+                </button>
+              </div>
+
+              {pushStats?.cronSecret && (
+                <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/20 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--gold-soft)]">
+                      অটো-পুশ Cron URL (প্রতি ১ মিনিটে সেট করুন)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/api/push/cron?secret=${pushStats.cronSecret}`;
+                        void navigator.clipboard?.writeText(url);
+                        showToast("Cron URL কপি হয়েছে");
+                      }}
+                      className="chip"
+                    >
+                      কপি করুন
+                    </button>
+                  </div>
+                  <p className="break-all rounded-xl bg-black/30 px-2.5 py-1.5 font-mono text-[10px] text-[var(--cream-dim)]">
+                    {typeof window !== "undefined"
+                      ? `${window.location.origin}/api/push/cron?secret=${pushStats.cronSecret}`
+                      : `/api/push/cron?secret=${pushStats.cronSecret}`}
+                  </p>
+                  <p className="text-[10.5px] leading-relaxed text-[var(--cream-dim)]">
+                    অ্যাপ বন্ধ থাকলেও অটো পুশ পাঠাতে ফ্রি cron-job.org বা Upstash QStash-এ এই লিংকটি প্রতি ১ মিনিটে হিট করুন।
+                  </p>
+                </div>
+              )}
             </section>
           </>
         )}

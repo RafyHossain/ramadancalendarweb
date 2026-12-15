@@ -12,6 +12,7 @@ import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus } from "../src/lib/kv-store";
+import { isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
 
 test("৬৪টি জেলা, ৮টি বিভাগ", () => {
   assert.equal(DISTRICTS.length, 64);
@@ -352,4 +353,39 @@ test("৩০ সেকেন্ডের দিন-রাত আকাশ চক
   });
   assert.equal(disabled.features.skyCycleAnimation, false);
   assert.equal(disabled.features.mapIftarWaveAnimation, false);
+});
+
+test("পুশ নোটিফিকেশন স্টেট, সাবস্ক্রিপশন ভ্যালিডেশন ও ক্রন অথেনটিকেশন", () => {
+  const pushState = sanitizeSiteState({
+    push: { enabled: false, notifyPreReminder: true, notifyOnSehriEnd: false, notifyOnIftar: true },
+  });
+  assert.equal(pushState.push.enabled, false);
+  assert.equal(pushState.push.notifyPreReminder, true);
+  assert.equal(pushState.push.notifyOnSehriEnd, false);
+  assert.equal(pushState.push.notifyOnIftar, true);
+
+  assert.equal(isValidPushEndpoint("https://fcm.googleapis.com/fcm/send/abc123"), true);
+  assert.equal(isValidPushEndpoint("http://localhost:3000/push"), false);
+  assert.equal(isValidPushEndpoint("http://fcm.googleapis.com/push"), false);
+
+  const validSub = sanitizePushSubscription({
+    endpoint: "https://fcm.googleapis.com/fcm/send/sample-token",
+    keys: {
+      p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+      auth: "tBHItJI5svbpez7KI4CCXg",
+    },
+  });
+  assert.ok(validSub);
+  assert.equal(sanitizePushSubscription({ endpoint: "http://evil.com", keys: { p256dh: "a", auth: "b" } }), null);
+
+  const reqOk = new Request("https://example.com/api/push/cron", {
+    headers: { Authorization: "Bearer my-secret-123" },
+  });
+  const reqQuery = new Request("https://example.com/api/push/cron?secret=my-secret-123");
+  const reqBad = new Request("https://example.com/api/push/cron", {
+    headers: { Authorization: "Bearer wrong" },
+  });
+  assert.equal(isCronAuthorized(reqOk, "my-secret-123"), true);
+  assert.equal(isCronAuthorized(reqQuery, "my-secret-123"), true);
+  assert.equal(isCronAuthorized(reqBad, "my-secret-123"), false);
 });

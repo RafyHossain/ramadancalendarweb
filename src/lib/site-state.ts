@@ -171,6 +171,12 @@ export interface SiteState {
     mapIftarWaveAnimation: boolean;
     theme: AppTheme;
   };
+  push: {
+    enabled: boolean;
+    notifyPreReminder: boolean;
+    notifyOnSehriEnd: boolean;
+    notifyOnIftar: boolean;
+  };
   duas: {
     sehriArabic: string;
     sehriPronunciation: string;
@@ -358,6 +364,12 @@ export const DEFAULT_SITE_STATE: SiteState = {
     mapIftarWaveAnimation: true,
     theme: "emerald",
   },
+  push: {
+    enabled: true,
+    notifyPreReminder: true,
+    notifyOnSehriEnd: true,
+    notifyOnIftar: true,
+  },
   duas: {
     sehriArabic:
       "نَوَيْتُ أَنْ أَصُومَ غَدًا مِنْ شَهْرِ رَمَضَانَ الْمُبَارَكِ فَرْضًا لَكَ يَا اللَّهُ فَتَقَبَّلْ مِنِّي إِنَّكَ أَنْتَ السَّمِيعُ الْعَلِيمُ",
@@ -384,6 +396,7 @@ export function sanitizeSiteState(input: unknown): SiteState {
   const ramadanRaw = (raw.ramadan ?? {}) as Partial<SiteState["ramadan"]>;
   const demoRaw = (raw.demo ?? {}) as Partial<SiteState["demo"]>;
   const featuresRaw = (raw.features ?? {}) as Partial<SiteState["features"]>;
+  const pushRaw = (raw.push ?? {}) as Partial<SiteState["push"]>;
   const duasRaw = (raw.duas ?? {}) as Partial<SiteState["duas"]>;
 
   const mode: TimeMode =
@@ -566,6 +579,21 @@ export function sanitizeSiteState(input: unknown): SiteState {
           ? featuresRaw.mapIftarWaveAnimation
           : def.features.mapIftarWaveAnimation,
       theme,
+    },
+    push: {
+      enabled: typeof pushRaw.enabled === "boolean" ? pushRaw.enabled : def.push.enabled,
+      notifyPreReminder:
+        typeof pushRaw.notifyPreReminder === "boolean"
+          ? pushRaw.notifyPreReminder
+          : def.push.notifyPreReminder,
+      notifyOnSehriEnd:
+        typeof pushRaw.notifyOnSehriEnd === "boolean"
+          ? pushRaw.notifyOnSehriEnd
+          : def.push.notifyOnSehriEnd,
+      notifyOnIftar:
+        typeof pushRaw.notifyOnIftar === "boolean"
+          ? pushRaw.notifyOnIftar
+          : def.push.notifyOnIftar,
     },
     duas: {
       sehriArabic: cleanStr(duasRaw.sehriArabic, def.duas.sehriArabic, 400),
