@@ -7,9 +7,14 @@ export function getWebPush(): WebPushApi {
   return mod.default ?? mod;
 }
 import { districtBySlug } from "./districts";
-import { formatTimeBn } from "./format";
 import { kvGet, kvSet } from "./kv-store";
-import { dhakaNow, diffDays, getRamadanDay } from "./ramadan";
+import {
+  buildDistrictNotification,
+  dhakaNow,
+  diffDays,
+  getRamadanDay,
+  withSalamGreeting,
+} from "./ramadan";
 import { readSiteState } from "./state-server";
 
 const VAPID_KEY = "ramadan:vapid_keys";
@@ -180,7 +185,7 @@ export async function sendPushToRecords(
 
   const bodyStr = JSON.stringify({
     title: payload.title,
-    body: payload.body,
+    body: withSalamGreeting(payload.body),
     tag: payload.tag ?? "ramadan-push",
     url: payload.url ?? "/",
   });
@@ -291,8 +296,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
         key: `${day.date}:${slug}:pre-sehri:${lead}`,
         min: day.sehriEnd - lead,
         payload: {
-          title: `সেহরির সময় সতর্কতা (${dist.bn})`,
-          body: `সেহরি শেষ হতে ${lead} মিনিট বাকি · শেষ সময় ${formatTimeBn(day.sehriEnd)}`,
+          ...buildDistrictNotification("pre-sehri", dist.bn, day.sehriEnd, lead),
           tag: `ramadan-${day.date}-${slug}-pre-sehri`,
           url: `/${slug}`,
         },
@@ -301,8 +305,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
         key: `${day.date}:${slug}:pre-iftar:${lead}`,
         min: day.iftar - lead,
         payload: {
-          title: `ইফতারের সময় সতর্কতা (${dist.bn})`,
-          body: `ইফতার শুরু হতে ${lead} মিনিট বাকি · ইফতার ${formatTimeBn(day.iftar)}`,
+          ...buildDistrictNotification("pre-iftar", dist.bn, day.iftar, lead),
           tag: `ramadan-${day.date}-${slug}-pre-iftar`,
           url: `/${slug}`,
         },
@@ -314,8 +317,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
         key: `${day.date}:${slug}:sehri-end`,
         min: day.sehriEnd,
         payload: {
-          title: `সেহরির সময় শেষ (${dist.bn})`,
-          body: `${dist.bn} জেলায় আজকের সেহরির সময় শেষ হয়েছে (${formatTimeBn(day.sehriEnd)})`,
+          ...buildDistrictNotification("sehri-end", dist.bn, day.sehriEnd, lead),
           tag: `ramadan-${day.date}-${slug}-sehri-end`,
           url: `/${slug}`,
         },
@@ -327,8 +329,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
         key: `${day.date}:${slug}:iftar-start`,
         min: day.iftar,
         payload: {
-          title: `ইফতারের সময় শুরু (${dist.bn})`,
-          body: `${dist.bn} জেলায় এখন ইফতারের সময় (${formatTimeBn(day.iftar)}) — শুভ ইফতার!`,
+          ...buildDistrictNotification("iftar-start", dist.bn, day.iftar, lead),
           tag: `ramadan-${day.date}-${slug}-iftar-start`,
           url: `/${slug}`,
         },

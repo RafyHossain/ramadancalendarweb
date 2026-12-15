@@ -162,7 +162,7 @@ export default function AdminPanel({
   const [pushError, setPushError] = useState(initialPushError);
   const [pushSending, setPushSending] = useState(false);
   const [pushTitle, setPushTitle] = useState("Ramadan Calendar");
-  const [pushBody, setPushBody] = useState("সেহরি ও ইফতারের সময়সূচি লাইভ আছে!");
+  const [pushBody, setPushBody] = useState("আসসালামু আলাইকুম। সেহরি ও ইফতারের সময়সূচি লাইভ আছে!");
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { districtBySlug, type District } from "@/lib/districts";
 import {
   SKY_CYCLE_DURATION_MS,
+  buildDistrictNotification,
   dhakaNow,
   diffDays,
   getCountdown,
@@ -441,15 +442,13 @@ export default function App({
           id: `${day.date}-pre-sehri-${lead}`,
           tag: `ramadan-${day.date}-${district.slug}-pre-sehri`,
           targetMin: day.sehriEnd - lead,
-          title: `সেহরির সময় সতর্কতা (${district.bn})`,
-          body: `সেহরি শেষ হতে ${bn(lead)} মিনিট বাকি · শেষ সময় ${formatTimeBn(day.sehriEnd)}`,
+          ...buildDistrictNotification("pre-sehri", district.bn, day.sehriEnd, lead),
         },
         {
           id: `${day.date}-pre-iftar-${lead}`,
           tag: `ramadan-${day.date}-${district.slug}-pre-iftar`,
           targetMin: day.iftar - lead,
-          title: `ইফতারের সময় সতর্কতা (${district.bn})`,
-          body: `ইফতার শুরু হতে ${bn(lead)} মিনিট বাকি · ইফতার ${formatTimeBn(day.iftar)}`,
+          ...buildDistrictNotification("pre-iftar", district.bn, day.iftar, lead),
         },
       );
     }
@@ -458,8 +457,7 @@ export default function App({
         id: `${day.date}-sehri-end`,
         tag: `ramadan-${day.date}-${district.slug}-sehri-end`,
         targetMin: day.sehriEnd,
-        title: `সেহরির সময় শেষ (${district.bn})`,
-        body: `${district.bn} জেলায় আজকের সেহরির সময় শেষ হয়েছে (${formatTimeBn(day.sehriEnd)})`,
+        ...buildDistrictNotification("sehri-end", district.bn, day.sehriEnd, lead),
       });
     }
     if (state.push.notifyOnIftar) {
@@ -467,8 +465,7 @@ export default function App({
         id: `${day.date}-iftar-start`,
         tag: `ramadan-${day.date}-${district.slug}-iftar-start`,
         targetMin: day.iftar,
-        title: `ইফতারের সময় শুরু (${district.bn})`,
-        body: `${district.bn} জেলায় এখন ইফতারের সময় (${formatTimeBn(day.iftar)}) — শুভ ইফতার!`,
+        ...buildDistrictNotification("iftar-start", district.bn, day.iftar, lead),
       });
     }
     for (const item of checks) {

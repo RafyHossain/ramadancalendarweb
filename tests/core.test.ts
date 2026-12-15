@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DISTRICTS, DIVISIONS, districtsOfDivision, searchDistricts, districtBySlug, findNearestDistrict } from "../src/lib/districts";
 import { calculateDayTimes } from "../src/lib/prayer";
-import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase, getSkyCycleMinutes, getSkyPhaseForMinutes, SKY_CYCLE_DURATION_MS } from "../src/lib/ramadan";
+import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase, getSkyCycleMinutes, getSkyPhaseForMinutes, SKY_CYCLE_DURATION_MS, buildDistrictNotification, withSalamGreeting } from "../src/lib/ramadan";
 import { bn, formatTimeBn, formatDateBn, formatCountdownBn, formatRemainingBn, formatRamadanDayBn, EN_WEEKDAYS } from "../src/lib/format";
 import { APP_THEMES, SKY_MODES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
 import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isHttpsRequest } from "../src/lib/admin-auth";
@@ -392,4 +392,19 @@ test("পুশ নোটিফিকেশন স্টেট, সাবস্�
   const wp = getWebPush();
   const keys = wp.generateVAPIDKeys();
   assert.ok(keys.publicKey.length > 40 && keys.privateKey.length > 20);
+
+  const preIftar = buildDistrictNotification("pre-iftar", "ঢাকা", 17 * 60 + 50, 10);
+  const iftarStart = buildDistrictNotification("iftar-start", "ঢাকা", 17 * 60 + 50, 10);
+  const preSehri = buildDistrictNotification("pre-sehri", "সিলেট", 5 * 60 + 12, 10);
+  const sehriEnd = buildDistrictNotification("sehri-end", "সিলেট", 5 * 60 + 12, 10);
+
+  for (const n of [preIftar, iftarStart, preSehri, sehriEnd]) {
+    assert.ok(n.body.startsWith("আসসালামু আলাইকুম।"));
+  }
+  assert.ok(preIftar.title.includes("ঢাকা") && preIftar.body.includes("ইফতার শুরু হতে 10 মিনিট বাকি"));
+  assert.ok(iftarStart.body.includes("ইফতার শুরু হয়েছে") && iftarStart.body.includes("5:50 PM"));
+  assert.ok(preSehri.title.includes("সিলেট") && preSehri.body.includes("সেহরির সময় শেষ হতে বাকি 10 মিনিট"));
+  assert.ok(sehriEnd.body.includes("সেহরির সময় শেষ") && sehriEnd.body.includes("5:12 AM"));
+  assert.equal(withSalamGreeting("টেস্ট বার্তা"), "আসসালামু আলাইকুম। টেস্ট বার্তা");
+  assert.equal(withSalamGreeting("আসসালামু আলাইকুম। টেস্ট"), "আসসালামু আলাইকুম। টেস্ট");
 });

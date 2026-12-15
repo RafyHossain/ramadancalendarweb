@@ -1,5 +1,6 @@
 import { CONFIG } from "./config";
 import { districtBySlug, type District } from "./districts";
+import { formatTimeBn } from "./format";
 import { calculateDayTimes } from "./prayer";
 import {
   buildDemoDayTime,
@@ -385,4 +386,50 @@ export function getSkyPhase(
   const dh = dhakaNow(now);
   const t = calculateDayTimes(dh.date, district.lat, district.lon);
   return getSkyPhaseForMinutes(dh.minutes, t);
+}
+
+export type DistrictAlertKind = "pre-sehri" | "pre-iftar" | "sehri-end" | "iftar-start";
+
+/** প্রতিটি নোটিফিকেশন যেন 'আসসালামু আলাইকুম' দিয়ে শুরু হয় */
+export function withSalamGreeting(text: string): string {
+  const clean = text.trim();
+  if (!clean) return "আসসালামু আলাইকুম।";
+  if (/^(আসসালামু\s*আলাইকুম|assalamualaikum)/i.test(clean)) return clean;
+  return `আসসালামু আলাইকুম। ${clean}`;
+}
+
+/** জেলা অনুযায়ী সেহরি ও ইফতারের প্রি-রিমাইন্ডার এবং মূল সময়ের নোটিফিকেশন বার্তা */
+export function buildDistrictNotification(
+  kind: DistrictAlertKind,
+  districtBn: string,
+  timeMinutes: number,
+  leadMinutes = 10,
+): { title: string; body: string } {
+  const t = formatTimeBn(timeMinutes);
+  if (kind === "pre-iftar") {
+    return {
+      title: `ইফতারের সতর্কতা · ${districtBn} জেলা`,
+      body: withSalamGreeting(
+        `${districtBn} জেলার ইফতার শুরু হতে ${leadMinutes} মিনিট বাকি (সময় ${t})।`,
+      ),
+    };
+  }
+  if (kind === "iftar-start") {
+    return {
+      title: `ইফতার শুরু হয়েছে · ${districtBn} জেলা`,
+      body: withSalamGreeting(`${districtBn} জেলার ইফতার শুরু হয়েছে · সময় ${t}`),
+    };
+  }
+  if (kind === "pre-sehri") {
+    return {
+      title: `সেহরির সতর্কতা · ${districtBn} জেলা`,
+      body: withSalamGreeting(
+        `${districtBn} জেলার সেহরির সময় শেষ হতে বাকি ${leadMinutes} মিনিট (সময় ${t})।`,
+      ),
+    };
+  }
+  return {
+    title: `সেহরির সময় শেষ · ${districtBn} জেলা`,
+    body: withSalamGreeting(`${districtBn} জেলার সেহরির সময় শেষ · সময় ${t}`),
+  };
 }
