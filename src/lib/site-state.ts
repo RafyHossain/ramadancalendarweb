@@ -167,6 +167,8 @@ export interface SiteState {
     showDuas: boolean;
     showReminder: boolean;
     skyAnimation: boolean;
+    skyCycleAnimation: boolean;
+    mapIftarWaveAnimation: boolean;
     theme: AppTheme;
   };
   duas: {
@@ -352,6 +354,8 @@ export const DEFAULT_SITE_STATE: SiteState = {
     showDuas: true,
     showReminder: true,
     skyAnimation: true,
+    skyCycleAnimation: false,
+    mapIftarWaveAnimation: true,
     theme: "emerald",
   },
   duas: {
@@ -553,6 +557,14 @@ export function sanitizeSiteState(input: unknown): SiteState {
         typeof featuresRaw.skyAnimation === "boolean"
           ? featuresRaw.skyAnimation
           : def.features.skyAnimation,
+      skyCycleAnimation:
+        typeof featuresRaw.skyCycleAnimation === "boolean"
+          ? featuresRaw.skyCycleAnimation
+          : def.features.skyCycleAnimation,
+      mapIftarWaveAnimation:
+        typeof featuresRaw.mapIftarWaveAnimation === "boolean"
+          ? featuresRaw.mapIftarWaveAnimation
+          : def.features.mapIftarWaveAnimation,
       theme,
     },
     duas: {

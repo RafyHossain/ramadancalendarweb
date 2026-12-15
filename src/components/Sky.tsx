@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import type { SkyPhase } from "@/lib/ramadan";
+import { getSkyCycleMinutes, getSkyPhaseForMinutes, type SkyPhase } from "@/lib/ramadan";
 import type { SkyOverride } from "@/lib/site-state";
 
 interface Star {
@@ -41,22 +41,27 @@ export interface CircleBounds {
   cx: number;
   cy: number;
   r: number;
+  safeTopY?: number;
 }
 
 export interface SkyProps {
   phase: SkyPhase;
   skyOverride?: SkyOverride;
+  /** চালু থাকলে ৩০ সেকেন্ডে সকাল -> রাত -> সকাল চক্রাকারে অ্যানিমেশন চলবে */
+  cycleAnimation?: boolean;
   /** ঢাকার দিনের মিনিট (0..1440) — পূর্ব থেকে পশ্চিমে সূর্য ও চাঁদের গতির জন্য */
   minutes: number;
   sunrise: number;
   maghrib: number;
   /** কাউন্টডাউন সার্কেলের DOM ref — সূর্য ও চাঁদ যেন এর ভেতরে না ঢুকে ওপর দিয়ে ঘোরে */
   avoidRef?: RefObject<HTMLElement | null>;
+  /** উপরের হেডার বারের DOM ref — সূর্য ও চাঁদ যেন লেখার ওপর না উঠে নিচ দিয়ে ঘোরে */
+  headerRef?: RefObject<HTMLElement | null>;
 }
 
 /**
- * ম্যাপের দিক অনুযায়ী পূর্ব (ডান) থেকে পশ্চিম (বাম) আকাশে সূর্য ও চাঁদের গতি।
- * কাউন্টডাউন সার্কেলের ভেতরে না ঢুকে ওপরের দিক দিয়ে চলে।
+ * ম্যাপের দিক অনুযায়ী পূর্ব (ডান) থেকে পশ্চিম (বাম) আকাশে সূর্য ও চাঁদের উল্টা U কার্ভ গতি।
+ * হেডার লেখার নিচ দিয়ে ও কাউন্টডাউন সার্কেলের ওপর দিয়ে ঘোরে।
  */
 export function arcPosition(
   u: number,
@@ -69,25 +74,28 @@ export function arcPosition(
   const alpha = Math.min(1, lift * 3.4);
 
   if (circle && circle.r > 0) {
-    const halfSpan = Math.min(circle.r + 56, Math.max(circle.r * 0.72, w / 2 - 26));
+    const halfSpan = Math.min(circle.r + 48, Math.max(circle.r + 18, w / 2 - 24));
     const x = circle.cx + halfSpan * (1 - 2 * clamped);
     const circleTop = circle.cy - circle.r;
-    const arcBaseY = Math.max(46, circleTop - 14);
-    const arcPeakY = Math.max(24, circleTop - 52);
+    const safeTop = circle.safeTopY ?? 52;
+    const arcBaseY = Math.min(circle.cy - 12, circleTop + 26);
+    const minPeakY = safeTop + 28;
+    const desiredPeakY = Math.max(minPeakY, circleTop - 48);
+    const arcPeakY = Math.min(desiredPeakY, Math.max(minPeakY, circleTop - 32));
     let y = arcBaseY - (arcBaseY - arcPeakY) * lift;
 
     const dx = x - circle.cx;
-    const minDist = circle.r + 28;
+    const minDist = circle.r + 24;
     if (Math.hypot(dx, y - circle.cy) < minDist) {
       const yOutside = circle.cy - Math.sqrt(Math.max(0, minDist * minDist - dx * dx));
-      y = Math.min(y, Math.max(20, yOutside));
+      y = Math.min(y, Math.max(safeTop + 20, yOutside));
     }
     return { x, y, alpha };
   }
 
   const x = (0.86 - 0.72 * clamped) * w;
-  const arcBaseY = Math.min(0.18 * h, 140);
-  const arcPeakY = Math.min(0.075 * h, 64);
+  const arcBaseY = Math.min(0.24 * h, 175);
+  const arcPeakY = Math.max(76, Math.min(0.11 * h, 96));
   const y = arcBaseY - (arcBaseY - arcPeakY) * lift;
   return { x, y, alpha };
 }
@@ -95,14 +103,16 @@ export function arcPosition(
 export default function Sky({
   phase,
   skyOverride = "auto",
+  cycleAnimation = false,
   minutes,
   sunrise,
   maghrib,
   avoidRef,
+  headerRef,
 }: SkyProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ phase, skyOverride, minutes, sunrise, maghrib });
-  stateRef.current = { phase, skyOverride, minutes, sunrise, maghrib };
+  const stateRef = useRef({ phase, skyOverride, cycleAnimation, minutes, sunrise, maghrib });
+  stateRef.current = { phase, skyOverride, cycleAnimation, minutes, sunrise, maghrib };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -124,11 +134,13 @@ export default function Sky({
       }
       const pRect = parentRect ?? host.getBoundingClientRect();
       const tRect = target.getBoundingClientRect();
+      const hRect = headerRef?.current?.getBoundingClientRect();
       if (tRect.width > 0) {
         circleBounds = {
           cx: tRect.left - pRect.left + tRect.width / 2,
           cy: tRect.top - pRect.top + tRect.height / 2,
           r: tRect.width / 2,
+          safeTopY: hRect ? hRect.bottom - pRect.top : 54,
         };
       }
     };
@@ -150,6 +162,7 @@ export default function Sky({
         : null;
     if (observer && canvas.parentElement) observer.observe(canvas.parentElement);
     if (observer && avoidRef?.current) observer.observe(avoidRef.current);
+    if (observer && headerRef?.current) observer.observe(headerRef.current);
 
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     const tints = ["#ffffff", "#bae6fd", "#a7f3d0"];
@@ -191,7 +204,19 @@ export default function Sky({
     const draw = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { phase: p, skyOverride: ov, minutes: m, sunrise: sr, maghrib: mg } = stateRef.current;
+      const {
+        phase: rawPhase,
+        skyOverride: ov,
+        cycleAnimation: cyc,
+        minutes: rawMin,
+        sunrise: sr,
+        maghrib: mg,
+      } = stateRef.current;
+      const m = cyc && ov === "auto" ? getSkyCycleMinutes(Date.now(), sr) : rawMin;
+      const p =
+        cyc && ov === "auto"
+          ? getSkyPhaseForMinutes(m, { fajr: sr - 55, sunrise: sr, maghrib: mg })
+          : rawPhase;
       ctx.clearRect(0, 0, w, h);
 
       // তারা (রাত/ভোর/সূর্যাস্ত)
@@ -261,7 +286,7 @@ export default function Sky({
         ctx.save();
         ctx.globalAlpha = pos.alpha;
         // নরম সূর্য-হ্যালো (কাউন্টডাউনে ঝাপসা না করে পরিমিত আলো)
-        const halo = ctx.createRadialGradient(pos.x, pos.y, 4, pos.x, pos.y, 46);
+        const halo = ctx.createRadialGradient(pos.x, pos.y, 3, pos.x, pos.y, 36);
         halo.addColorStop(
           0,
           nearHorizon > 0.55 ? "rgba(253, 186, 116, 0.85)" : "rgba(240, 249, 255, 0.85)",
@@ -273,13 +298,13 @@ export default function Sky({
         halo.addColorStop(1, "rgba(255, 255, 255, 0)");
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 46, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 36, 0, Math.PI * 2);
         ctx.fill();
 
         // মূল সূর্য ডিস্ক
         ctx.fillStyle = nearHorizon > 0.55 ? "#fed7aa" : "#f8fafc";
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 13, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       } else {
@@ -290,21 +315,21 @@ export default function Sky({
 
         ctx.save();
         ctx.globalAlpha = pos.alpha;
-        const glow = ctx.createRadialGradient(pos.x, pos.y, 2, pos.x, pos.y, 38);
+        const glow = ctx.createRadialGradient(pos.x, pos.y, 2, pos.x, pos.y, 32);
         glow.addColorStop(0, "rgba(224, 242, 254, 0.48)");
         glow.addColorStop(1, "rgba(224, 242, 254, 0)");
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 38, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, 32, 0, Math.PI * 2);
         ctx.fill();
 
         // পরিষ্কার বাঁকা চাঁদ
-        const tipX = pos.x + 14 * Math.cos(0.32 * Math.PI);
-        const tipY = pos.y + 14 * Math.sin(0.32 * Math.PI);
+        const tipX = pos.x + 12 * Math.cos(0.32 * Math.PI);
+        const tipY = pos.y + 12 * Math.sin(0.32 * Math.PI);
         ctx.fillStyle = "#e0f2fe";
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 14, 0.32 * Math.PI, 1.68 * Math.PI, false);
-        ctx.quadraticCurveTo(pos.x - 1.5, pos.y, tipX, tipY);
+        ctx.arc(pos.x, pos.y, 12, 0.32 * Math.PI, 1.68 * Math.PI, false);
+        ctx.quadraticCurveTo(pos.x - 1.2, pos.y, tipX, tipY);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
@@ -398,7 +423,7 @@ export default function Sky({
       window.removeEventListener("resize", resize);
       observer?.disconnect();
     };
-  }, [avoidRef]);
+  }, [avoidRef, headerRef]);
 
   return (
     <>

@@ -349,6 +349,19 @@ export function getProgress(
 
 export type SkyPhase = "dawn" | "day" | "sunset" | "night";
 
+export const SKY_CYCLE_DURATION_MS = 30_000;
+
+/**
+ * ৩০ সেকেন্ডের সকাল -> রাত -> সকাল আকাশ চক্রের ভার্চুয়াল মিনিট (0..1440)।
+ */
+export function getSkyCycleMinutes(nowMs: number, sunriseMinutes: number): number {
+  const frac =
+    (((nowMs % SKY_CYCLE_DURATION_MS) + SKY_CYCLE_DURATION_MS) % SKY_CYCLE_DURATION_MS) /
+    SKY_CYCLE_DURATION_MS;
+  const startMin = sunriseMinutes - 25;
+  return (((startMin + frac * 1440) % 1440) + 1440) % 1440;
+}
+
 export function getSkyPhaseForMinutes(
   minutes: number,
   t: { fajr: number; sunrise: number; maghrib: number },

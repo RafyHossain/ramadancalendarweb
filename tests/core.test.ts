@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DISTRICTS, DIVISIONS, districtsOfDivision, searchDistricts, districtBySlug, findNearestDistrict } from "../src/lib/districts";
 import { calculateDayTimes } from "../src/lib/prayer";
-import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase } from "../src/lib/ramadan";
+import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase, getSkyCycleMinutes, getSkyPhaseForMinutes, SKY_CYCLE_DURATION_MS } from "../src/lib/ramadan";
 import { bn, formatTimeBn, formatDateBn, formatCountdownBn, formatRemainingBn, formatRamadanDayBn, EN_WEEKDAYS } from "../src/lib/format";
 import { APP_THEMES, SKY_MODES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
 import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isHttpsRequest } from "../src/lib/admin-auth";
 import { CONFIG } from "../src/lib/config";
-import { getMapDayStatus, isDistrictLit } from "../src/components/DistrictMap";
+import { getMapDayStatus, isDistrictLit, getEastToWestWaveX, IFTAR_WAVE_DURATION_MS } from "../src/components/DistrictMap";
 import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components/ScheduleView";
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
@@ -311,15 +311,44 @@ test("আকাশের মোড: স্বয়ংক্রিয় ও প্র
   }
 });
 
-test("সূর্য ও চাঁদ কাউন্টডাউন সার্কেলের ভেতরে না ঢুকে ওপর দিয়ে চলে", () => {
-  const circle = { cx: 195, cy: 310, r: 154 };
+test("সূর্য ও চাঁদ হেডারের নিচ দিয়ে ও কাউন্টডাউন সার্কেলের ওপর দিয়ে ঘোরে", () => {
+  const circle = { cx: 195, cy: 310, r: 136, safeTopY: 54 };
   for (let i = 0; i <= 20; i++) {
     const u = i / 20;
     const pos = arcPosition(u, 390, 844, circle);
     assert.ok(
-      Math.hypot(pos.x - circle.cx, pos.y - circle.cy) >= circle.r + 27,
+      Math.hypot(pos.x - circle.cx, pos.y - circle.cy) >= circle.r + 23,
       `u=${u} অবস্থানে সার্কেলের ভেতরে ঢুকে পড়েছে`,
     );
-    assert.ok(pos.y < circle.cy - circle.r, `u=${u} অবস্থানে সার্কেলের ওপর দিকে নেই`);
+    assert.ok(pos.y > circle.safeTopY + 18, `u=${u} অবস্থানে হেডারের ওপর উঠে গেছে`);
+    assert.ok(pos.y < circle.cy, `u=${u} অবস্থানে সার্কেলের নিচে নেমে গেছে`);
   }
+});
+
+test("৩০ সেকেন্ডের দিন-রাত আকাশ চক্র এবং ১০ সেকেন্ডের ম্যাপ ইফতার ঢেউ ও ডিজেবল টগল", () => {
+  assert.equal(SKY_CYCLE_DURATION_MS, 30_000);
+  const sunrise = 380;
+  const calc = { fajr: 325, sunrise, maghrib: 1074 };
+  const dawnMin = getSkyCycleMinutes(0, sunrise);
+  const dayMin = getSkyCycleMinutes(SKY_CYCLE_DURATION_MS * 0.25, sunrise);
+  const sunsetMin = getSkyCycleMinutes(SKY_CYCLE_DURATION_MS * 0.48, sunrise);
+  const nightMin = getSkyCycleMinutes(SKY_CYCLE_DURATION_MS * 0.72, sunrise);
+
+  assert.equal(getSkyPhaseForMinutes(dawnMin, calc), "dawn");
+  assert.equal(getSkyPhaseForMinutes(dayMin, calc), "day");
+  assert.equal(getSkyPhaseForMinutes(sunsetMin, calc), "sunset");
+  assert.equal(getSkyPhaseForMinutes(nightMin, calc), "night");
+
+  const startX = getEastToWestWaveX(40, 420, 0);
+  const midX = getEastToWestWaveX(40, 420, IFTAR_WAVE_DURATION_MS / 2);
+  const endX = getEastToWestWaveX(40, 420, IFTAR_WAVE_DURATION_MS - 1);
+  assert.ok(startX > 420);
+  assert.ok(midX < startX && midX > endX);
+  assert.ok(endX < 40);
+
+  const disabled = sanitizeSiteState({
+    features: { skyCycleAnimation: false, mapIftarWaveAnimation: false },
+  });
+  assert.equal(disabled.features.skyCycleAnimation, false);
+  assert.equal(disabled.features.mapIftarWaveAnimation, false);
 });

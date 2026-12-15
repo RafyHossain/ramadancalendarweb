@@ -3,9 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DISTRICTS, DIVISIONS, districtBySlug, districtsOfDivision } from "@/lib/districts";
-import { getRamadanDay } from "@/lib/ramadan";
+import {
+  SKY_CYCLE_DURATION_MS,
+  getRamadanDay,
+  getSkyCycleMinutes,
+  getSkyPhaseForMinutes,
+} from "@/lib/ramadan";
 import { formatDateBn, formatTimeBn } from "@/lib/format";
 import type { StorageStatus } from "@/lib/kv-store";
+import Sky from "./Sky";
 import {
   APP_THEMES,
   SKY_MODES,
@@ -113,6 +119,18 @@ export default function AdminPanel({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmRequest | null>(null);
+  const [skyPreviewPlaying, setSkyPreviewPlaying] = useState(false);
+  const [skyPreviewElapsedMs, setSkyPreviewElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!skyPreviewPlaying) return;
+    const start = Date.now() - skyPreviewElapsedMs;
+    const timer = window.setInterval(() => {
+      setSkyPreviewElapsedMs((Date.now() - start) % SKY_CYCLE_DURATION_MS);
+    }, 40);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skyPreviewPlaying]);
 
   // সময় ও জেলা এডিটর (আগে বিভাগ, তারপর ওই বিভাগের জেলা)
   const [editDivisionSlug, setEditDivisionSlug] = useState("dhaka");
@@ -120,6 +138,7 @@ export default function AdminPanel({
 
   // নিরাপত্তা (ইমেইল ও পাসওয়ার্ড পরিবর্তন)
   const [currentPassword, setCurrentPassword] = useState("");
+  const [currentAdminEmail, setCurrentAdminEmail] = useState(adminEmail);
   const [nextEmail, setNextEmail] = useState(adminEmail);
   const [nextPassword, setNextPassword] = useState("");
 
@@ -311,7 +330,11 @@ export default function AdminPanel({
           }
           setCurrentPassword("");
           setNextPassword("");
-          if (data.email) setNextEmail(data.email);
+          if (data.email) {
+            setCurrentAdminEmail(data.email);
+            setNextEmail(data.email);
+          }
+          router.refresh();
           showToast("অ্যাডমিন ইমেইল ও পাসওয়ার্ড আপডেট হয়েছে");
         } catch {
           showToast("সার্ভার সংযোগে সমস্যা হয়েছে");
@@ -451,8 +474,10 @@ export default function AdminPanel({
     const a = document.createElement("a");
     a.href = url;
     a.download = "ramadan-site-state.json";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   const methodLabel =
@@ -660,6 +685,26 @@ export default function AdminPanel({
                   checked={draft.features.skyAnimation}
                   onChange={(v) =>
                     updateDraft((p) => ({ ...p, features: { ...p.features, skyAnimation: v } }))
+                  }
+                />
+                <Toggle
+                  label="৩০ সেকেন্ডের আকাশ অ্যানিমেশন বাটন (হোম)"
+                  checked={draft.features.skyCycleAnimation}
+                  onChange={(v) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      features: { ...p.features, skyCycleAnimation: v },
+                    }))
+                  }
+                />
+                <Toggle
+                  label="১০ সেকেন্ড ইফতার ঢেউ বাটন (ম্যাপ)"
+                  checked={draft.features.mapIftarWaveAnimation}
+                  onChange={(v) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      features: { ...p.features, mapIftarWaveAnimation: v },
+                    }))
                   }
                 />
                 <Toggle
@@ -1062,6 +1107,74 @@ export default function AdminPanel({
                   </button>
                 ))}
               </div>
+
+              {/* ৩০ সেকেন্ডের সকাল -> রাত -> সকাল লাইভ প্রিভিউ ও টগল */}
+              {(() => {
+                const pMin = getSkyCycleMinutes(skyPreviewElapsedMs, 380);
+                const pPhase = getSkyPhaseForMinutes(pMin, { fajr: 325, sunrise: 380, maghrib: 1074 });
+                const pLabel =
+                  pPhase === "dawn"
+                    ? "ভোর"
+                    : pPhase === "day"
+                      ? "দিন"
+                      : pPhase === "sunset"
+                        ? "সূর্যাস্ত"
+                        : "রাত";
+                const sec = Math.floor(skyPreviewElapsedMs / 1000);
+                const pct = Math.round((skyPreviewElapsedMs / SKY_CYCLE_DURATION_MS) * 100);
+                return (
+                  <div className="mt-2 space-y-2.5 rounded-2xl border border-white/15 bg-black/25 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold">৩০ সেকেন্ডের দিন-রাত আকাশ অ্যানিমেশন</p>
+                        <p className="text-[10.5px] text-[var(--cream-dim)]">
+                          সকাল → রাত → সকাল সম্পূর্ণ পরিবর্তন (৩০ সেকেন্ড)
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSkyPreviewPlaying((s) => !s)}
+                        className="btn-gold !min-h-0 !px-3 !py-1.5 text-[11px]"
+                      >
+                        {skyPreviewPlaying ? "⏸ থামান" : "▶ ৩০ সেকেন্ডের প্রিভিউ"}
+                      </button>
+                    </div>
+
+                    <div className={`sky sky-${pPhase} relative h-36 overflow-hidden rounded-xl border border-white/15`}>
+                      <Sky
+                        phase={pPhase}
+                        skyOverride="auto"
+                        minutes={pMin}
+                        sunrise={380}
+                        maghrib={1074}
+                      />
+                      <div className="relative z-10 flex h-full flex-col justify-between p-2.5 text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="chip">{pLabel}</span>
+                          <span className="chip">{sec}s / 30s</span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-black/35">
+                          <div
+                            className="h-full rounded-full bg-[var(--gold)] transition-all duration-150"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <Toggle
+                      label="হোম UI-তে ৩০ সেকেন্ডের দিন-রাত বাটন দেখান"
+                      checked={draft.features.skyCycleAnimation}
+                      onChange={(v) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          features: { ...p.features, skyCycleAnimation: v },
+                        }))
+                      }
+                    />
+                  </div>
+                );
+              })()}
             </section>
 
             <section className="panel space-y-2.5 p-4">
@@ -1114,6 +1227,26 @@ export default function AdminPanel({
                   checked={draft.features.skyAnimation}
                   onChange={(v) =>
                     updateDraft((p) => ({ ...p, features: { ...p.features, skyAnimation: v } }))
+                  }
+                />
+                <Toggle
+                  label="৩০ সেকেন্ডের আকাশ অ্যানিমেশন বাটন (হোম)"
+                  checked={draft.features.skyCycleAnimation}
+                  onChange={(v) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      features: { ...p.features, skyCycleAnimation: v },
+                    }))
+                  }
+                />
+                <Toggle
+                  label="১০ সেকেন্ড ইফতার ঢেউ বাটন (ম্যাপ)"
+                  checked={draft.features.mapIftarWaveAnimation}
+                  onChange={(v) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      features: { ...p.features, mapIftarWaveAnimation: v },
+                    }))
                   }
                 />
               </div>
@@ -1371,7 +1504,7 @@ export default function AdminPanel({
             <form onSubmit={handleCredentialsSubmit} autoComplete="off" className="panel space-y-3 p-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold">🔐 অ্যাডমিন ইমেইল ও পাসওয়ার্ড</h2>
-                <span className="chip">{adminEmail}</span>
+                <span className="chip">{currentAdminEmail}</span>
               </div>
               <div>
                 <label className="block text-xs text-[var(--cream-dim)]">বর্তমান পাসওয়ার্ড</label>

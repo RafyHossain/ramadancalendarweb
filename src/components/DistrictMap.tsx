@@ -146,6 +146,20 @@ interface Bubble {
   ay: number;
 }
 
+export const IFTAR_WAVE_DURATION_MS = 10_000;
+
+/**
+ * ১০ সেকেন্ডের (10,000ms) ম্যাপ ইফতার ঢেউয়ের জন্য পূর্ব (maxX) -> পশ্চিম (minX) X-অবস্থান রিটার্ন করে।
+ */
+export function getEastToWestWaveX(minX: number, maxX: number, elapsedMs: number): number {
+  const frac =
+    (((elapsedMs % IFTAR_WAVE_DURATION_MS) + IFTAR_WAVE_DURATION_MS) % IFTAR_WAVE_DURATION_MS) /
+    IFTAR_WAVE_DURATION_MS;
+  const startX = maxX + 12;
+  const endX = minX - 12;
+  return startX - frac * (startX - endX);
+}
+
 export function isDistrictLit(sehriEnd: number, iftar: number, minutes: number): boolean {
   const m = ((minutes % 1440) + 1440) % 1440;
   return m < sehriEnd || m >= iftar;
@@ -248,23 +262,59 @@ export default function DistrictMap({ district, now, state }: Props) {
     return { map, minSehri, maxSehri, minIftar, maxIftar };
   }, [dayIndex, state]);
 
-  const effectiveWave = dh.minutes;
+  const waveEnabled = state.features.mapIftarWaveAnimation;
+  const [waveElapsedMs, setWaveElapsedMs] = useState<number | null>(null);
+  const wavePlaying = waveEnabled && waveElapsedMs !== null;
+
+  useEffect(() => {
+    if (!waveEnabled) setWaveElapsedMs(null);
+  }, [waveEnabled]);
+
+  const isWaveRunning = waveElapsedMs !== null;
+  useEffect(() => {
+    if (!waveEnabled || !isWaveRunning) return;
+    const start = performance.now();
+    let raf = 0;
+    let lastUpdate = 0;
+    const tick = (t: number) => {
+      const elapsed = t - start;
+      if (elapsed >= IFTAR_WAVE_DURATION_MS) {
+        setWaveElapsedMs(null);
+        return;
+      }
+      if (t - lastUpdate >= 45) {
+        lastUpdate = t;
+        setWaveElapsedMs(elapsed);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [waveEnabled, isWaveRunning]);
+
+  const bubbleBounds = useMemo(() => {
+    const xs = bubbles.map((b) => b.x);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs) };
+  }, [bubbles]);
 
   const waveLineX = useMemo(() => {
+    if (wavePlaying) {
+      return getEastToWestWaveX(bubbleBounds.minX, bubbleBounds.maxX, waveElapsedMs ?? 0);
+    }
     if (!isRamadanActive) return null;
     const inIftarWindow =
-      effectiveWave >= districtTimes.minIftar - 3 && effectiveWave <= districtTimes.maxIftar + 3;
+      dh.minutes >= districtTimes.minIftar - 3 && dh.minutes <= districtTimes.maxIftar + 3;
     const inSehriWindow =
-      effectiveWave >= districtTimes.minSehri - 3 && effectiveWave <= districtTimes.maxSehri + 3;
+      dh.minutes >= districtTimes.minSehri - 3 && dh.minutes <= districtTimes.maxSehri + 3;
     if (!inIftarWindow && !inSehriWindow) return null;
     const [lo, hi] = inIftarWindow
       ? [districtTimes.minIftar, districtTimes.maxIftar]
       : [districtTimes.minSehri, districtTimes.maxSehri];
-    const u = Math.min(1, Math.max(0, (effectiveWave - lo) / Math.max(1, hi - lo)));
+    const u = Math.min(1, Math.max(0, (dh.minutes - lo) / Math.max(1, hi - lo)));
     const rightX = project(23.5, 92.3).x;
     const leftX = project(23.5, 88.2).x;
     return rightX - u * (rightX - leftX);
-  }, [isRamadanActive, effectiveWave, districtTimes]);
+  }, [wavePlaying, waveElapsedMs, bubbleBounds, isRamadanActive, dh.minutes, districtTimes]);
 
   // বিভাগ সিলেক্ট বা জুম বাটনে চাপ দিলে ম্যাপ স্মার্টভাবে জুম হবে (যাতে সব জেলার নাম বড় ও স্পষ্ট দেখা যায়)
   const viewBox = useMemo(() => {
@@ -301,7 +351,7 @@ export default function DistrictMap({ district, now, state }: Props) {
     return `0 0 ${W} ${H}`;
   }, [divFilter, zoomScale, bubbles, detail.slug]);
 
-  const nowMin = ((effectiveWave % 1440) + 1440) % 1440;
+  const nowMin = ((dh.minutes % 1440) + 1440) % 1440;
   const iftarStartedCount = isRamadanActive
     ? bubbles.filter((b) => {
         const t = districtTimes.map.get(b.district.slug)!;
@@ -316,7 +366,7 @@ export default function DistrictMap({ district, now, state }: Props) {
     : 0;
 
   const detailTimes = districtTimes.map.get(detail.slug)!;
-  const detailLit = isRamadanActive && isDistrictLit(detailTimes.sehriEnd, detailTimes.iftar, effectiveWave);
+  const detailLit = isRamadanActive && isDistrictLit(detailTimes.sehriEnd, detailTimes.iftar, dh.minutes);
   const detailCountdown = getCountdown(detail, now, state);
   const detailDay = detailCountdown.today ?? getRamadanDay(detail, dayIndex, state);
   const remainingSeconds = Math.max(0, (detailCountdown.targetEpochMs - now.getTime()) / 1000);
@@ -371,6 +421,19 @@ export default function DistrictMap({ district, now, state }: Props) {
 
       {/* বাংলাদেশের মানচিত্র */}
       <div className="panel relative mt-3 overflow-hidden p-2.5">
+        {waveEnabled && (
+          <div className="mb-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setWaveElapsedMs((prev) => (prev === null ? 0 : null))}
+              className="btn-gold !min-h-0 !rounded-full !px-3.5 !py-1.5 text-[11px]"
+            >
+              {wavePlaying
+                ? `⏹ থামান · ${Math.min(10, Math.ceil((waveElapsedMs ?? 0) / 1000))}s / 10s`
+                : "▶ ১০ সেকেন্ড ইফতার ঢেউ দেখুন"}
+            </button>
+          </div>
+        )}
         <div className="mb-1.5 flex items-center justify-between px-1 text-[10.5px] text-[var(--cream-dim)]">
           <span>← পশ্চিম (পরে)</span>
           <div className="flex items-center gap-3">
@@ -458,11 +521,16 @@ export default function DistrictMap({ district, now, state }: Props) {
 
             {bubbles.map(({ district: d, x, y }) => {
               const t = districtTimes.map.get(d.slug)!;
-              const lit = isRamadanActive && isDistrictLit(t.sehriEnd, t.iftar, effectiveWave);
+              const lit =
+                wavePlaying && waveLineX !== null
+                  ? x >= waveLineX
+                  : isRamadanActive && isDistrictLit(t.sehriEnd, t.iftar, dh.minutes);
               const justChanged =
-                isRamadanActive &&
-                (Math.abs(effectiveWave - t.iftar) <= 1.2 ||
-                  Math.abs(effectiveWave - t.sehriEnd) <= 1.2);
+                wavePlaying && waveLineX !== null
+                  ? Math.abs(x - waveLineX) <= 16
+                  : isRamadanActive &&
+                    (Math.abs(dh.minutes - t.iftar) <= 1.2 ||
+                      Math.abs(dh.minutes - t.sehriEnd) <= 1.2);
               const selected = d.slug === detail.slug;
               const dimmed = divFilter !== "all" && d.division !== divFilter && !selected;
               const lines = SPLIT[d.slug] ?? [d.bn, ""];
@@ -491,7 +559,9 @@ export default function DistrictMap({ district, now, state }: Props) {
         </div>
 
         <p className="mt-1 text-center text-[10.5px] text-[var(--cream-dim)]">
-          নাম বড় করে দেখতে ওপরের বিভাগ ট্যাপ করুন অথবা `+` জুম চাপুন
+          {wavePlaying
+            ? "✨ ১০ সেকেন্ড ইফতার ঢেউ চলছে · পূর্ব থেকে পশ্চিমে আলো ছড়াচ্ছে"
+            : "নাম বড় করে দেখতে ওপরের বিভাগ ট্যাপ করুন অথবা `+` জুম চাপুন"}
         </p>
       </div>
 

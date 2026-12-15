@@ -1,5 +1,5 @@
 /* Ramadan Calendar service worker — অফলাইন সাপোর্ট */
-const CACHE = "ramadan-calendar-v3";
+const CACHE = "ramadan-calendar-v4";
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -27,10 +27,12 @@ self.addEventListener("fetch", (event) => {
   // পেজ নেভিগেশন: আগে নেটওয়ার্ক, না হলে ক্যাশ (অফলাইনে হোম পেজ)
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
           return res;
         })
         .catch(() => caches.match(request).then((hit) => hit || caches.match("/"))),

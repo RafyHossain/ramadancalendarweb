@@ -44,5 +44,14 @@ export default async function DistrictPage({
   const district = districtBySlug(slug);
   if (!district) notFound();
   const initialState = await readSiteState();
-  return <App initialDistrictSlug={district.slug} initialState={initialState} initialNowMs={Date.now()} />;
+  const appVersion =
+    process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "";
+  return (
+    <App
+      initialDistrictSlug={district.slug}
+      initialState={initialState}
+      initialNowMs={Date.now()}
+      initialAppVersion={appVersion}
+    />
+  );
 }

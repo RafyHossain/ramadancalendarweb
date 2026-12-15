@@ -654,8 +654,10 @@ export default function CardsView({ district, selectedDay, state, onSelectDay }:
       const a = document.createElement("a");
       a.href = url;
       a.download = filename;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     }, "image/png");
   };
 

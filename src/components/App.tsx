@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { districtBySlug, type District } from "@/lib/districts";
 import {
+  SKY_CYCLE_DURATION_MS,
   dhakaNow,
   diffDays,
   getCountdown,
   getRamadanDay,
+  getSkyCycleMinutes,
   getSkyPhase,
+  getSkyPhaseForMinutes,
 } from "@/lib/ramadan";
 import { bn, formatCountdownBn, formatDateBn, formatRamadanDayBn, formatRemainingBn, formatTimeBn, getCountdownParts } from "@/lib/format";
 import { DEFAULT_SITE_STATE, sanitizeSiteState, type SiteState } from "@/lib/site-state";
@@ -22,6 +25,25 @@ import CardsView from "./CardsView";
 const STORAGE_KEY = "ramadan-calendar-district";
 const DISTRICT_COOKIE = "ramadan-district";
 const REMINDER_KEY = "ramadan-calendar-reminder";
+const STATE_CACHE_KEY = "ramadan-calendar-state-cache";
+
+function readCachedState(): SiteState | null {
+  try {
+    const raw = window.localStorage.getItem(STATE_CACHE_KEY);
+    if (!raw) return null;
+    return sanitizeSiteState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedState(next: SiteState) {
+  try {
+    window.localStorage.setItem(STATE_CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // স্টোরেজ কোটা/প্রাইভেট মোডে উপেক্ষা
+  }
+}
 
 function persistDistrictCookie(slug: string) {
   document.cookie = `${DISTRICT_COOKIE}=${encodeURIComponent(slug)}; path=/; max-age=31536000; SameSite=Lax`;
@@ -53,12 +75,16 @@ export default function App({
   initialDistrictSlug = "dhaka",
   initialState = DEFAULT_SITE_STATE,
   initialNowMs,
+  initialAppVersion = "",
 }: {
   initialDistrictSlug?: string;
   initialState?: SiteState;
   initialNowMs?: number;
+  initialAppVersion?: string;
 }) {
   const [state, setState] = useState<SiteState>(() => sanitizeSiteState(initialState));
+  const deployVersionRef = useRef<string | null>(initialAppVersion || null);
+  const swReloadingRef = useRef(false);
   const [view, setView] = useState<View>("home");
   const [duaTab, setDuaTab] = useState<"sehri" | "iftar">(() => {
     const baseNow = initialNowMs ? new Date(initialNowMs) : new Date();
@@ -70,6 +96,8 @@ export default function App({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const countdownRingRef = useRef<HTMLDivElement>(null);
+  const topBarRef = useRef<HTMLDivElement>(null);
+  const [skyCycleElapsedMs, setSkyCycleElapsedMs] = useState<number | null>(null);
   const [now, setNow] = useState(() => (initialNowMs ? new Date(initialNowMs) : new Date()));
   const [reminderOn, setReminderOn] = useState(false);
   const notifiedRef = useRef<Set<string>>(new Set());
@@ -100,22 +128,57 @@ export default function App({
   const refreshState = useCallback(async () => {
     try {
       const res = await fetch(`/api/state?t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = (await res.json()) as unknown;
-        setState(sanitizeSiteState(data));
+      if (!res.ok) return;
+      const nextVer = res.headers.get("x-app-version")?.trim() ?? "";
+      if (nextVer) {
+        if (deployVersionRef.current && deployVersionRef.current !== nextVer) {
+          if (!swReloadingRef.current) {
+            swReloadingRef.current = true;
+            window.location.reload();
+          }
+          return;
+        }
+        deployVersionRef.current = nextVer;
       }
+      const data = (await res.json()) as unknown;
+      const clean = sanitizeSiteState(data);
+      setState(clean);
+      saveCachedState(clean);
     } catch {
       // অফলাইনে আগের স্টেট থাকবে
     }
   }, []);
 
   useEffect(() => {
-    void refreshState();
-    const onFocus = () => void refreshState();
-    window.addEventListener("focus", onFocus);
+    const cached = readCachedState();
+    const ssrTime = Date.parse(initialState.updatedAt) || 0;
+    const cachedTime = cached ? Date.parse(cached.updatedAt) || 0 : 0;
+    if (cached && cachedTime > ssrTime) {
+      setState(cached);
+    } else {
+      saveCachedState(sanitizeSiteState(initialState));
+    }
+
+    const syncAll = () => {
+      void refreshState();
+      if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+        navigator.serviceWorker
+          .getRegistration()
+          .then((reg) => reg?.update())
+          .catch(() => {});
+      }
+    };
+
+    syncAll();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncAll();
+    };
+    window.addEventListener("focus", syncAll);
+    window.addEventListener("online", syncAll);
+    document.addEventListener("visibilitychange", onVisibility);
 
     const pollTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && navigator.onLine) {
         void refreshState();
       }
     }, 15000);
@@ -124,17 +187,24 @@ export default function App({
     if ("BroadcastChannel" in window) {
       channel = new BroadcastChannel("ramadan-state");
       channel.onmessage = (ev) => {
-        if (ev.data) setState(sanitizeSiteState(ev.data));
-        else void refreshState();
+        if (ev.data) {
+          const clean = sanitizeSiteState(ev.data);
+          setState(clean);
+          saveCachedState(clean);
+        } else {
+          void refreshState();
+        }
       };
     }
 
     return () => {
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", syncAll);
+      window.removeEventListener("online", syncAll);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(pollTimer);
       channel?.close();
     };
-  }, [refreshState]);
+  }, [initialState, refreshState]);
 
   useEffect(() => {
     const paramView = new URLSearchParams(window.location.search).get("view");
@@ -165,7 +235,23 @@ export default function App({
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     if (process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      const onControllerChange = () => {
+        if (hadController && !swReloadingRef.current) {
+          swReloadingRef.current = true;
+          window.location.reload();
+        }
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          void reg.update();
+        })
+        .catch(() => {});
+      return () => {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      };
     } else {
       navigator.serviceWorker
         .getRegistrations()
@@ -187,8 +273,47 @@ export default function App({
   };
 
   const countdown = useMemo(() => getCountdown(district, effectiveNow, state), [district, effectiveNow, state]);
-  const skyPhase = useMemo(() => getSkyPhase(district, effectiveNow, state), [district, effectiveNow, state]);
   const today = countdown.today ?? getRamadanDay(district, todayIndex, state);
+  const skyCyclePlaying =
+    state.features.skyAnimation && state.features.skyCycleAnimation && skyCycleElapsedMs !== null;
+  const skyCycleMinutes = useMemo(
+    () => (skyCyclePlaying ? getSkyCycleMinutes(skyCycleElapsedMs, today.sunrise) : dhNow.minutes),
+    [skyCyclePlaying, skyCycleElapsedMs, today.sunrise, dhNow.minutes],
+  );
+  const skyPhase = useMemo(() => {
+    if (skyCyclePlaying) {
+      return getSkyPhaseForMinutes(skyCycleMinutes, today);
+    }
+    return getSkyPhase(district, effectiveNow, state);
+  }, [district, effectiveNow, skyCyclePlaying, skyCycleMinutes, state, today]);
+
+  useEffect(() => {
+    if (!state.features.skyAnimation || !state.features.skyCycleAnimation) {
+      setSkyCycleElapsedMs(null);
+    }
+  }, [state.features.skyAnimation, state.features.skyCycleAnimation]);
+
+  const isSkyCycling = skyCycleElapsedMs !== null;
+  useEffect(() => {
+    if (!isSkyCycling) return;
+    const startedAt = performance.now();
+    let raf = 0;
+    let lastUpdate = 0;
+    const tick = (t: number) => {
+      const elapsed = t - startedAt;
+      if (elapsed >= SKY_CYCLE_DURATION_MS) {
+        setSkyCycleElapsedMs(null);
+        return;
+      }
+      if (t - lastUpdate >= 40) {
+        lastUpdate = t;
+        setSkyCycleElapsedMs(elapsed);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [isSkyCycling]);
   const remainingSeconds = Math.max(0, (countdown.targetEpochMs - effectiveNow.getTime()) / 1000);
   const remainingParts = getCountdownParts(remainingSeconds);
   const isMultiDayCountdown = remainingParts.totalDays > 0;
@@ -227,8 +352,10 @@ export default function App({
   useEffect(() => {
     if (!state.features.showReminder) return;
     if (!reminderOn || !("Notification" in window) || Notification.permission !== "granted") return;
+    const rawDayIndex = diffDays(state.ramadan.ramadanStart, dhNow.date) + 1;
+    if (rawDayIndex < 1 || rawDayIndex > state.ramadan.ramadanDays) return;
     const lead = state.ramadan.reminderMinutesBefore;
-    const day = getRamadanDay(district, todayIndex, state);
+    const day = getRamadanDay(district, rawDayIndex, state);
     const checks: [string, number, string][] = [
       ["sehri", day.sehriEnd, `সেহরি শেষ হতে ${bn(lead)} মিনিট বাকি (${district.bn})`],
       ["iftar", day.iftar, `ইফতারের আর ${bn(lead)} মিনিট বাকি (${district.bn})`],
@@ -285,16 +412,20 @@ export default function App({
           {state.features.skyAnimation && (
             <Sky
               phase={skyPhase}
-              skyOverride={state.demo.skyOverride}
-              minutes={dhNow.minutes}
+              skyOverride={skyCyclePlaying ? "auto" : state.demo.skyOverride}
+              minutes={skyCycleMinutes}
               sunrise={today.sunrise}
               maghrib={today.maghrib}
               avoidRef={countdownRingRef}
+              headerRef={topBarRef}
             />
           )}
 
           {/* ক্লিন ব্র্যান্ড ও জেলা হেডার */}
-          <div className="relative z-10 mx-auto flex w-full max-w-md items-center justify-between gap-2 px-4 pt-4">
+          <div
+            ref={topBarRef}
+            className="relative z-10 mx-auto flex w-full max-w-md items-center justify-between gap-2 px-4 pt-4"
+          >
             <div className="flex min-w-0 items-center gap-2">
               <img
                 src="/icons/icon-192.png"
@@ -334,7 +465,7 @@ export default function App({
             </div>
           </div>
 
-          <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 pb-28 pt-2 text-center">
+          <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 pb-24 pt-10 text-center">
             {state.branding.noticeEnabled && state.branding.noticeText && (
               <div className="mb-3 w-full rounded-2xl border border-[var(--gold-soft)]/35 bg-black/30 px-3.5 py-2 text-xs text-[var(--gold-soft)] backdrop-blur-md">
                 {state.branding.noticeText}
@@ -354,10 +485,10 @@ export default function App({
             {/* অ্যানালগ ঘড়ি-স্টাইল স্বচ্ছ কাউন্টডাউন রিং */}
             <div
               ref={countdownRingRef}
-              className="relative mt-3"
-              style={{ width: "min(308px, 80vw)", aspectRatio: "1" }}
+              className="relative mt-2.5"
+              style={{ width: "min(272px, 73vw)", aspectRatio: "1" }}
               role="timer"
-              aria-label={`${countdown.label} ${formatRemainingBn(remainingSeconds)}`}
+              aria-label={`${district.bn} জেলা · ${countdown.label} ${formatRemainingBn(remainingSeconds)}`}
             >
               <svg viewBox="0 0 200 200" className="h-full w-full">
                 {/* ৬০টি সূক্ষ্ম ঘড়ির দাগ (মাঝখান সম্পূর্ণ স্বচ্ছ যাতে আকাশ দেখা যায়) */}
@@ -427,37 +558,32 @@ export default function App({
                   </linearGradient>
                 </defs>
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center px-7">
-                <p className="text-center text-xs font-medium opacity-85 sm:text-[13px]">
+              <div className="pointer-events-none absolute inset-0 flex select-none flex-col items-center justify-center px-6">
+                <p className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[var(--gold-soft)]">
+                  {district.bn} জেলা
+                </p>
+                <p className="mt-1 text-center text-[11px] font-medium opacity-85 sm:text-xs">
                   {countdown.label}
                 </p>
                 {countdown.phase === "after-ramadan" ? (
-                  <p className="countdown-time mt-1.5 text-[2.2rem] font-bold leading-none sm:text-4xl" suppressHydrationWarning>
+                  <p className="countdown-time mt-1.5 text-[2rem] font-bold leading-none sm:text-3xl" suppressHydrationWarning>
                     ঈদ মোবারক
                   </p>
                 ) : isMultiDayCountdown ? (
                   <>
-                    <p className="mt-1.5 text-lg font-bold text-[var(--gold-soft)] sm:text-xl" suppressHydrationWarning>
+                    <p className="mt-1 text-base font-bold text-[var(--gold-soft)] sm:text-lg" suppressHydrationWarning>
                       {remainingParts.months > 0
                         ? `${remainingParts.months} মাস ${remainingParts.days} দিন`
                         : `${remainingParts.days} দিন`}
                     </p>
-                    <p className="countdown-time mt-1 text-[1.85rem] font-bold leading-none sm:text-[2.15rem]" suppressHydrationWarning>
+                    <p className="countdown-time mt-1 text-[1.7rem] font-bold leading-none sm:text-[1.95rem]" suppressHydrationWarning>
                       {`${String(remainingParts.hours).padStart(2, "0")}:${String(remainingParts.minutes).padStart(2, "0")}:${String(remainingParts.seconds).padStart(2, "0")}`}
-                    </p>
-                    <p className="mt-2 max-w-[215px] text-center text-[11px] leading-snug opacity-85" suppressHydrationWarning>
-                      আর {formatRemainingBn(remainingSeconds)}
                     </p>
                   </>
                 ) : (
-                  <>
-                    <p className="countdown-time mt-1 text-[2.5rem] font-bold leading-none sm:text-5xl" suppressHydrationWarning>
-                      {formatCountdownBn(remainingSeconds)}
-                    </p>
-                    <p className="mt-2 text-xs opacity-80" suppressHydrationWarning>
-                      আর {formatRemainingBn(remainingSeconds)}
-                    </p>
-                  </>
+                  <p className="countdown-time mt-1.5 text-[2.2rem] font-bold leading-none sm:text-[2.6rem]" suppressHydrationWarning>
+                    {formatCountdownBn(remainingSeconds)}
+                  </p>
                 )}
               </div>
             </div>
@@ -473,6 +599,22 @@ export default function App({
                 <p className="mt-0.5 text-2xl font-bold text-[var(--gold-soft)]">{formatTimeBn(today.iftar)}</p>
               </div>
             </div>
+
+            {state.features.skyAnimation && state.features.skyCycleAnimation && (
+              <div className="mt-3 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSkyCycleElapsedMs((prev) => (prev === null ? 0 : null))
+                  }
+                  className="btn-ghost !min-h-0 !rounded-full !px-3.5 !py-1.5 text-[11px] font-semibold"
+                >
+                  {skyCyclePlaying
+                    ? `⏹ থামান · ${Math.min(30, Math.floor((skyCycleElapsedMs ?? 0) / 1000))}s / 30s`
+                    : "▶ ৩০ সেকেন্ডের দিন-রাত আকাশ দেখুন"}
+                </button>
+              </div>
+            )}
 
             {/* সবসময় এক্সপ্যান্ডেড সেহরি ও ইফতারের দোয়া */}
             {state.features.showDuas && (

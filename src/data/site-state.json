@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-14T14:03:33.138Z",
+  "updatedAt": "2026-12-15T07:54:55.587Z",
   "branding": {
     "appName": "Ramadan Calendar",
     "appNameBn": "রমজান ক্যালেন্ডার",
@@ -26,7 +26,7 @@
     "clockMode": "live",
     "presetTime": "17:15",
     "presetDay": null,
-    "skyOverride": "day"
+    "skyOverride": "sunset"
   },
   "features": {
     "showMap": true,
@@ -37,6 +37,8 @@
     "showDuas": true,
     "showReminder": true,
     "skyAnimation": true,
+    "skyCycleAnimation": true,
+    "mapIftarWaveAnimation": true,
     "theme": "royal"
   },
   "duas": {
@@ -309,7 +311,7 @@
     "dhaka": {
       "1": {
         "sehri": "05:19",
-        "iftar": "18:12"
+        "iftar": "17:49"
       },
       "2": {
         "sehri": "05:18",
@@ -5921,11 +5923,11 @@
     "patuakhali": {
       "1": {
         "sehri": "05:18",
-        "iftar": "18:17"
+        "iftar": "17:51"
       },
       "2": {
         "sehri": "05:18",
-        "iftar": "18:12"
+        "iftar": "17:52"
       },
       "3": {
         "sehri": "05:17",

@@ -15,9 +15,15 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const state = await readSiteState();
-  return NextResponse.json(state, {
-    headers: { "Cache-Control": "no-store, must-revalidate" },
-  });
+  const appVersion =
+    process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "";
+  const headers: Record<string, string> = {
+    "Cache-Control": "no-store, must-revalidate",
+  };
+  if (appVersion) {
+    headers["X-App-Version"] = appVersion;
+  }
+  return NextResponse.json(state, { headers });
 }
 
 export async function PUT(request: Request) {
