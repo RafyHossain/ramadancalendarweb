@@ -60,20 +60,20 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-async function subscribeDevicePush(districtSlug: string): Promise<void> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+async function subscribeDevicePush(districtSlug: string): Promise<boolean> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
   const res = await fetch("/api/push/config", { cache: "no-store" });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   const cfg = (await res.json()) as { enabled?: boolean; publicKey?: string | null };
-  if (!cfg.enabled || !cfg.publicKey) return;
+  if (!cfg.enabled || !cfg.publicKey) return false;
 
   let reg = await navigator.serviceWorker.getRegistration();
   if (!reg && process.env.NODE_ENV === "production") {
     reg = await navigator.serviceWorker.register("/sw.js");
   }
-  if (!reg) return;
+  if (!reg) return false;
   const readyReg = await navigator.serviceWorker.ready.catch(() => reg);
-  if (!readyReg?.pushManager) return;
+  if (!readyReg?.pushManager) return false;
 
   const appServerKey = urlBase64ToUint8Array(cfg.publicKey);
   let sub = await readyReg.pushManager.getSubscription();
@@ -92,11 +92,12 @@ async function subscribeDevicePush(districtSlug: string): Promise<void> {
       });
     }
   }
-  await fetch("/api/push/subscribe", {
+  const subRes = await fetch("/api/push/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription: sub.toJSON(), district: districtSlug }),
   });
+  return subRes.ok;
 }
 
 async function unsubscribeDevicePush(): Promise<void> {
@@ -164,6 +165,7 @@ export default function App({
   const [now, setNow] = useState(() => (initialNowMs ? new Date(initialNowMs) : new Date()));
   const [reminderOn, setReminderOn] = useState(false);
   const notifiedRef = useRef<Set<string>>(new Set());
+  const pushSubscribedRef = useRef(false);
 
   const effectiveNow = now;
   const dhNow = useMemo(() => dhakaNow(effectiveNow), [effectiveNow]);
@@ -399,6 +401,7 @@ export default function App({
   const toggleReminder = async () => {
     if (reminderOn) {
       setReminderOn(false);
+      pushSubscribedRef.current = false;
       window.localStorage.setItem(REMINDER_KEY, "off");
       void unsubscribeDevicePush();
       return;
@@ -418,35 +421,47 @@ export default function App({
     }
     setReminderOn(true);
     window.localStorage.setItem(REMINDER_KEY, "on");
-    void subscribeDevicePush(district.slug).catch(() => {});
+    void subscribeDevicePush(district.slug)
+      .then((ok) => {
+        pushSubscribedRef.current = ok;
+      })
+      .catch(() => {});
   };
 
   // আগে থেকেই 🔔 চালু ও পারমিশন দেওয়া থাকলে সার্ভারে সাবস্ক্রিপশন ও জেলা অটো-সিঙ্ক রাখা
   useEffect(() => {
     if (!state.push.enabled || !reminderOn) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    void subscribeDevicePush(district.slug).catch(() => {});
+    void subscribeDevicePush(district.slug)
+      .then((ok) => {
+        pushSubscribedRef.current = ok;
+      })
+      .catch(() => {});
   }, [state.push.enabled, reminderOn, district.slug]);
 
   useEffect(() => {
     if (!state.features.showReminder || !state.push.enabled) return;
     if (!reminderOn || !("Notification" in window) || Notification.permission !== "granted") return;
+    // ডিভাইস Web Push সাবস্ক্রাইব করা থাকলে সার্ভার পুশ-ই পাঠাবে (ডাবল নোটিফিকেশন এড়াতে)
+    if (pushSubscribedRef.current) return;
     const rawDayIndex = diffDays(state.ramadan.ramadanStart, dhNow.date) + 1;
     if (rawDayIndex < 1 || rawDayIndex > state.ramadan.ramadanDays) return;
     const lead = state.ramadan.reminderMinutesBefore;
     const day = getRamadanDay(district, rawDayIndex, state);
+    const sehriKeyMin = Math.round(day.sehriEnd);
+    const iftarKeyMin = Math.round(day.iftar);
     const checks: { id: string; tag: string; targetMin: number; title: string; body: string }[] = [];
     if (state.push.notifyPreReminder && lead > 0) {
       checks.push(
         {
-          id: `${day.date}-pre-sehri-${lead}`,
-          tag: `ramadan-${day.date}-${district.slug}-pre-sehri`,
+          id: `${day.date}-pre-sehri-${lead}-${sehriKeyMin}`,
+          tag: `ramadan-${day.date}-${district.slug}-pre-sehri-${sehriKeyMin}`,
           targetMin: day.sehriEnd - lead,
           ...buildDistrictNotification("pre-sehri", district.bn, day.sehriEnd, lead),
         },
         {
-          id: `${day.date}-pre-iftar-${lead}`,
-          tag: `ramadan-${day.date}-${district.slug}-pre-iftar`,
+          id: `${day.date}-pre-iftar-${lead}-${iftarKeyMin}`,
+          tag: `ramadan-${day.date}-${district.slug}-pre-iftar-${iftarKeyMin}`,
           targetMin: day.iftar - lead,
           ...buildDistrictNotification("pre-iftar", district.bn, day.iftar, lead),
         },
@@ -454,16 +469,16 @@ export default function App({
     }
     if (state.push.notifyOnSehriEnd) {
       checks.push({
-        id: `${day.date}-sehri-end`,
-        tag: `ramadan-${day.date}-${district.slug}-sehri-end`,
+        id: `${day.date}-sehri-end-${sehriKeyMin}`,
+        tag: `ramadan-${day.date}-${district.slug}-sehri-end-${sehriKeyMin}`,
         targetMin: day.sehriEnd,
         ...buildDistrictNotification("sehri-end", district.bn, day.sehriEnd, lead),
       });
     }
     if (state.push.notifyOnIftar) {
       checks.push({
-        id: `${day.date}-iftar-start`,
-        tag: `ramadan-${day.date}-${district.slug}-iftar-start`,
+        id: `${day.date}-iftar-start-${iftarKeyMin}`,
+        tag: `ramadan-${day.date}-${district.slug}-iftar-start-${iftarKeyMin}`,
         targetMin: day.iftar,
         ...buildDistrictNotification("iftar-start", district.bn, day.iftar, lead),
       });

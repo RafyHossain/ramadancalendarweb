@@ -429,7 +429,7 @@ export function buildDistrictNotification(
     };
   }
   return {
-    title: `সেহরির সময় শেষ · ${districtBn} জেলা`,
-    body: withSalamGreeting(`${districtBn} জেলার সেহরির সময় শেষ · সময় ${t}`),
+    title: `সেহরির সময় শেষ হয়েছে · ${districtBn} জেলা`,
+    body: withSalamGreeting(`${districtBn} জেলার সেহরির সময় শেষ হয়েছে · সময় ${t}`),
   };
 }

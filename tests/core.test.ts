@@ -404,7 +404,7 @@ test("পুশ নোটিফিকেশন স্টেট, সাবস্�
   assert.ok(preIftar.title.includes("ঢাকা") && preIftar.body.includes("ইফতার শুরু হতে 10 মিনিট বাকি"));
   assert.ok(iftarStart.body.includes("ইফতার শুরু হয়েছে") && iftarStart.body.includes("5:50 PM"));
   assert.ok(preSehri.title.includes("সিলেট") && preSehri.body.includes("সেহরির সময় শেষ হতে বাকি 10 মিনিট"));
-  assert.ok(sehriEnd.body.includes("সেহরির সময় শেষ") && sehriEnd.body.includes("5:12 AM"));
+  assert.ok(sehriEnd.body.includes("সেহরির সময় শেষ হয়েছে") && sehriEnd.body.includes("5:12 AM"));
   assert.equal(withSalamGreeting("টেস্ট বার্তা"), "আসসালামু আলাইকুম। টেস্ট বার্তা");
   assert.equal(withSalamGreeting("আসসালামু আলাইকুম। টেস্ট"), "আসসালামু আলাইকুম। টেস্ট");
 });

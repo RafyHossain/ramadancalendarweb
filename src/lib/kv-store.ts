@@ -155,3 +155,46 @@ export async function kvSet<T>(key: string, value: T, localFilename: string): Pr
   await fs.writeFile(tmp, JSON.stringify(value, null, 2), "utf8");
   await fs.rename(tmp, filePath);
 }
+
+const localLockCache = new Set<string>();
+
+/**
+ * অ্যাটমিক ডেলিভারি লক: কী আগে না থাকলে সেট করে true দেয়, থাকলে false (ডুপ্লিকেট রোধে)।
+ */
+export async function kvAcquireLock(
+  key: string,
+  ttlSeconds: number,
+  localFilename: string,
+): Promise<boolean> {
+  const redis = getRedisConfig();
+  if (redis) {
+    const res = await fetch(redis.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["SET", key, String(Date.now()), "EX", String(ttlSeconds), "NX"]),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`Redis LOCK failed: ${res.status}`);
+    const body = (await res.json()) as { result: string | null };
+    return body.result === "OK";
+  }
+
+  if (localLockCache.has(key)) return false;
+  localLockCache.add(key);
+
+  const existing = (await kvGet<Record<string, number>>(key, localFilename).catch(() => null)) ?? {};
+  const now = Date.now();
+  if (existing[key] && now - existing[key] < ttlSeconds * 1000) {
+    return false;
+  }
+  const cutoff = now - ttlSeconds * 1000;
+  for (const [k, ts] of Object.entries(existing)) {
+    if (ts < cutoff) delete existing[k];
+  }
+  existing[key] = now;
+  await kvSet(key, existing, localFilename).catch(() => {});
+  return true;
+}

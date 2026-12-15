@@ -7,7 +7,7 @@ export function getWebPush(): WebPushApi {
   return mod.default ?? mod;
 }
 import { districtBySlug } from "./districts";
-import { kvGet, kvSet } from "./kv-store";
+import { kvAcquireLock, kvGet, kvSet } from "./kv-store";
 import {
   buildDistrictNotification,
   dhakaNow,
@@ -270,8 +270,6 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
   }
 
   const vapid = await getOrCreateVapidConfig();
-  const sentLog =
-    (await kvGet<Record<string, number>>(SENT_KEY, SENT_FILE).catch(() => null)) ?? {};
   const byDistrict = new Map<string, PushSubscriptionRecord[]>();
   for (const sub of subs) {
     const arr = byDistrict.get(sub.district) ?? [];
@@ -282,31 +280,32 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
   let totalSent = 0;
   let totalFailed = 0;
   let totalRemoved = 0;
-  let logDirty = false;
   const lead = state.ramadan.reminderMinutesBefore;
 
   for (const [slug, group] of byDistrict.entries()) {
     const dist = districtBySlug(slug);
     if (!dist) continue;
     const day = getRamadanDay(dist, rawDayIndex, state);
+    const sehriKeyMin = Math.round(day.sehriEnd);
+    const iftarKeyMin = Math.round(day.iftar);
     const triggers: { key: string; min: number; payload: PushPayload }[] = [];
 
     if (state.push.notifyPreReminder && lead > 0) {
       triggers.push({
-        key: `${day.date}:${slug}:pre-sehri:${lead}`,
+        key: `${day.date}:${slug}:pre-sehri:${lead}:${sehriKeyMin}`,
         min: day.sehriEnd - lead,
         payload: {
           ...buildDistrictNotification("pre-sehri", dist.bn, day.sehriEnd, lead),
-          tag: `ramadan-${day.date}-${slug}-pre-sehri`,
+          tag: `ramadan-${day.date}-${slug}-pre-sehri-${sehriKeyMin}`,
           url: `/${slug}`,
         },
       });
       triggers.push({
-        key: `${day.date}:${slug}:pre-iftar:${lead}`,
+        key: `${day.date}:${slug}:pre-iftar:${lead}:${iftarKeyMin}`,
         min: day.iftar - lead,
         payload: {
           ...buildDistrictNotification("pre-iftar", dist.bn, day.iftar, lead),
-          tag: `ramadan-${day.date}-${slug}-pre-iftar`,
+          tag: `ramadan-${day.date}-${slug}-pre-iftar-${iftarKeyMin}`,
           url: `/${slug}`,
         },
       });
@@ -314,11 +313,11 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
 
     if (state.push.notifyOnSehriEnd) {
       triggers.push({
-        key: `${day.date}:${slug}:sehri-end`,
+        key: `${day.date}:${slug}:sehri-end:${sehriKeyMin}`,
         min: day.sehriEnd,
         payload: {
           ...buildDistrictNotification("sehri-end", dist.bn, day.sehriEnd, lead),
-          tag: `ramadan-${day.date}-${slug}-sehri-end`,
+          tag: `ramadan-${day.date}-${slug}-sehri-end-${sehriKeyMin}`,
           url: `/${slug}`,
         },
       });
@@ -326,11 +325,11 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
 
     if (state.push.notifyOnIftar) {
       triggers.push({
-        key: `${day.date}:${slug}:iftar-start`,
+        key: `${day.date}:${slug}:iftar-start:${iftarKeyMin}`,
         min: day.iftar,
         payload: {
           ...buildDistrictNotification("iftar-start", dist.bn, day.iftar, lead),
-          tag: `ramadan-${day.date}-${slug}-iftar-start`,
+          tag: `ramadan-${day.date}-${slug}-iftar-start-${iftarKeyMin}`,
           url: `/${slug}`,
         },
       });
@@ -338,23 +337,15 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
 
     for (const trig of triggers) {
       const delta = dh.minutes - trig.min;
-      if (delta >= -0.45 && delta < 1.15 && !sentLog[trig.key]) {
+      if (delta >= -0.25 && delta < 1.75) {
+        const acquired = await kvAcquireLock(`ramadan:push_lock:${trig.key}`, 129600, SENT_FILE);
+        if (!acquired) continue;
         const res = await sendPushToRecords(group, trig.payload, vapid);
         totalSent += res.sent;
         totalFailed += res.failed;
         totalRemoved += res.removed;
-        sentLog[trig.key] = Date.now();
-        logDirty = true;
       }
     }
-  }
-
-  if (logDirty) {
-    const cutoff = Date.now() - 36 * 3600 * 1000;
-    for (const [k, ts] of Object.entries(sentLog)) {
-      if (ts < cutoff) delete sentLog[k];
-    }
-    await kvSet(SENT_KEY, sentLog, SENT_FILE).catch(() => {});
   }
 
   return { ok: true, sent: totalSent, failed: totalFailed, removed: totalRemoved };
