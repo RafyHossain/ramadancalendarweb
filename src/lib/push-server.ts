@@ -7,7 +7,7 @@ export function getWebPush(): WebPushApi {
   return mod.default ?? mod;
 }
 import { districtBySlug } from "./districts";
-import { kvAcquireLock, kvGet, kvSet } from "./kv-store";
+import { kvAcquireLock, kvGet, kvReleaseLock, kvSet } from "./kv-store";
 import {
   buildDistrictNotification,
   dhakaNow,
@@ -202,7 +202,7 @@ export async function sendPushToRecords(
         wp.sendNotification(
           { endpoint: sub.endpoint, keys: sub.keys },
           bodyStr,
-          { TTL: 1800 },
+          { TTL: 1800, urgency: "high" },
         ),
       ),
     );
@@ -281,71 +281,83 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
   let totalFailed = 0;
   let totalRemoved = 0;
   const lead = state.ramadan.reminderMinutesBefore;
+  const districtEntries = Array.from(byDistrict.entries());
+  const districtChunkSize = 8;
 
-  for (const [slug, group] of byDistrict.entries()) {
-    const dist = districtBySlug(slug);
-    if (!dist) continue;
-    const day = getRamadanDay(dist, rawDayIndex, state);
-    const sehriKeyMin = Math.round(day.sehriEnd);
-    const iftarKeyMin = Math.round(day.iftar);
-    const triggers: { key: string; min: number; payload: PushPayload }[] = [];
+  for (let i = 0; i < districtEntries.length; i += districtChunkSize) {
+    const chunk = districtEntries.slice(i, i + districtChunkSize);
+    await Promise.all(
+      chunk.map(async ([slug, group]) => {
+        const dist = districtBySlug(slug);
+        if (!dist) return;
+        const day = getRamadanDay(dist, rawDayIndex, state);
+        const sehriKeyMin = Math.round(day.sehriEnd);
+        const iftarKeyMin = Math.round(day.iftar);
+        const triggers: { key: string; min: number; payload: PushPayload }[] = [];
 
-    if (state.push.notifyPreReminder && lead > 0) {
-      triggers.push({
-        key: `${day.date}:${slug}:pre-sehri:${lead}:${sehriKeyMin}`,
-        min: day.sehriEnd - lead,
-        payload: {
-          ...buildDistrictNotification("pre-sehri", dist.bn, day.sehriEnd, lead),
-          tag: `ramadan-${day.date}-${slug}-pre-sehri-${sehriKeyMin}`,
-          url: `/${slug}`,
-        },
-      });
-      triggers.push({
-        key: `${day.date}:${slug}:pre-iftar:${lead}:${iftarKeyMin}`,
-        min: day.iftar - lead,
-        payload: {
-          ...buildDistrictNotification("pre-iftar", dist.bn, day.iftar, lead),
-          tag: `ramadan-${day.date}-${slug}-pre-iftar-${iftarKeyMin}`,
-          url: `/${slug}`,
-        },
-      });
-    }
+        if (state.push.notifyPreReminder && lead > 0) {
+          triggers.push({
+            key: `${day.date}:${slug}:pre-sehri:${lead}:${sehriKeyMin}`,
+            min: day.sehriEnd - lead,
+            payload: {
+              ...buildDistrictNotification("pre-sehri", dist.bn, day.sehriEnd, lead),
+              tag: `ramadan-${day.date}-${slug}-pre-sehri-${sehriKeyMin}`,
+              url: `/${slug}`,
+            },
+          });
+          triggers.push({
+            key: `${day.date}:${slug}:pre-iftar:${lead}:${iftarKeyMin}`,
+            min: day.iftar - lead,
+            payload: {
+              ...buildDistrictNotification("pre-iftar", dist.bn, day.iftar, lead),
+              tag: `ramadan-${day.date}-${slug}-pre-iftar-${iftarKeyMin}`,
+              url: `/${slug}`,
+            },
+          });
+        }
 
-    if (state.push.notifyOnSehriEnd) {
-      triggers.push({
-        key: `${day.date}:${slug}:sehri-end:${sehriKeyMin}`,
-        min: day.sehriEnd,
-        payload: {
-          ...buildDistrictNotification("sehri-end", dist.bn, day.sehriEnd, lead),
-          tag: `ramadan-${day.date}-${slug}-sehri-end-${sehriKeyMin}`,
-          url: `/${slug}`,
-        },
-      });
-    }
+        if (state.push.notifyOnSehriEnd) {
+          triggers.push({
+            key: `${day.date}:${slug}:sehri-end:${sehriKeyMin}`,
+            min: day.sehriEnd,
+            payload: {
+              ...buildDistrictNotification("sehri-end", dist.bn, day.sehriEnd, lead),
+              tag: `ramadan-${day.date}-${slug}-sehri-end-${sehriKeyMin}`,
+              url: `/${slug}`,
+            },
+          });
+        }
 
-    if (state.push.notifyOnIftar) {
-      triggers.push({
-        key: `${day.date}:${slug}:iftar-start:${iftarKeyMin}`,
-        min: day.iftar,
-        payload: {
-          ...buildDistrictNotification("iftar-start", dist.bn, day.iftar, lead),
-          tag: `ramadan-${day.date}-${slug}-iftar-start-${iftarKeyMin}`,
-          url: `/${slug}`,
-        },
-      });
-    }
+        if (state.push.notifyOnIftar) {
+          triggers.push({
+            key: `${day.date}:${slug}:iftar-start:${iftarKeyMin}`,
+            min: day.iftar,
+            payload: {
+              ...buildDistrictNotification("iftar-start", dist.bn, day.iftar, lead),
+              tag: `ramadan-${day.date}-${slug}-iftar-start-${iftarKeyMin}`,
+              url: `/${slug}`,
+            },
+          });
+        }
 
-    for (const trig of triggers) {
-      const delta = dh.minutes - trig.min;
-      if (delta >= -0.25 && delta < 1.75) {
-        const acquired = await kvAcquireLock(`ramadan:push_lock:${trig.key}`, 129600, SENT_FILE);
-        if (!acquired) continue;
-        const res = await sendPushToRecords(group, trig.payload, vapid);
-        totalSent += res.sent;
-        totalFailed += res.failed;
-        totalRemoved += res.removed;
-      }
-    }
+        for (const trig of triggers) {
+          const delta = dh.minutes - trig.min;
+          // ক্রন ১–৪ মিনিট দেরিতে এলেও যেন মিস না হয়, লক থাকায় ডুপ্লিকেট যাবে না
+          if (delta >= -0.25 && delta < 4.5) {
+            const lockKey = `ramadan:push_lock:${trig.key}`;
+            const acquired = await kvAcquireLock(lockKey, 129600, SENT_FILE);
+            if (!acquired) continue;
+            const res = await sendPushToRecords(group, trig.payload, vapid);
+            if (res.sent === 0 && res.failed > 0 && res.removed < group.length) {
+              await kvReleaseLock(lockKey, SENT_FILE);
+            }
+            totalSent += res.sent;
+            totalFailed += res.failed;
+            totalRemoved += res.removed;
+          }
+        }
+      }),
+    );
   }
 
   return { ok: true, sent: totalSent, failed: totalFailed, removed: totalRemoved };

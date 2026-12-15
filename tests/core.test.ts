@@ -11,8 +11,12 @@ import { getMapDayStatus, isDistrictLit, getEastToWestWaveX, IFTAR_WAVE_DURATION
 import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components/ScheduleView";
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
-import { getStorageStatus } from "../src/lib/kv-store";
+import { getStorageStatus, kvAcquireLock, kvReleaseLock } from "../src/lib/kv-store";
 import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
+import { sanitizeVisitorId, isBotUserAgent, recordVisit, getAnalyticsSummary } from "../src/lib/analytics-server";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 test("৬৪টি জেলা, ৮টি বিভাগ", () => {
   assert.equal(DISTRICTS.length, 64);
@@ -407,4 +411,64 @@ test("পুশ নোটিফিকেশন স্টেট, সাবস্�
   assert.ok(sehriEnd.body.includes("সেহরির সময় শেষ হয়েছে") && sehriEnd.body.includes("5:12 AM"));
   assert.equal(withSalamGreeting("টেস্ট বার্তা"), "আসসালামু আলাইকুম। টেস্ট বার্তা");
   assert.equal(withSalamGreeting("আসসালামু আলাইকুম। টেস্ট"), "আসসালামু আলাইকুম। টেস্ট");
+});
+
+test("ভিজিটর অ্যানালিটিক্স: ইউনিক ও মোট ভিজিট (দৈনিক ও মাসিক)", async () => {
+  assert.equal(sanitizeVisitorId("user_abc-123456"), "user_abc-123456");
+  assert.equal(sanitizeVisitorId("short"), null);
+  assert.equal(sanitizeVisitorId("bad id with space!"), null);
+  assert.equal(isBotUserAgent("Googlebot/2.1 (+http://www.google.com/bot.html)"), true);
+  assert.equal(isBotUserAgent("Mozilla/5.0 (Linux; Android 14) Chrome/125.0"), false);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "ramadan-analytics-"));
+  const prevFile = process.env.ANALYTICS_LOCAL_FILE;
+  const prevUrl = process.env.KV_REST_API_URL;
+  const prevToken = process.env.KV_REST_API_TOKEN;
+  const prevUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.ANALYTICS_LOCAL_FILE = path.join(dir, "analytics.json");
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  try {
+    const day1 = new Date("2027-02-10T10:00:00+06:00");
+    const day2 = new Date("2027-02-11T10:00:00+06:00");
+    await recordVisit({ visitorId: "visitor-one-1234", now: day1 });
+    await recordVisit({ visitorId: "visitor-one-1234", now: day1 });
+    await recordVisit({ visitorId: "visitor-two-5678", now: day1 });
+    await recordVisit({ visitorId: "visitor-one-1234", now: day2 });
+
+    const summary = await getAnalyticsSummary(day2, { days: 3, months: 2 });
+    assert.equal(summary.today.date, "2027-02-11");
+    assert.equal(summary.today.unique, 1);
+    assert.equal(summary.today.total, 1);
+    assert.equal(summary.yesterday.date, "2027-02-10");
+    assert.equal(summary.yesterday.unique, 2);
+    assert.equal(summary.yesterday.total, 3);
+    assert.equal(summary.thisMonth.month, "2027-02");
+    assert.equal(summary.thisMonth.unique, 2);
+    assert.equal(summary.thisMonth.total, 4);
+  } finally {
+    if (prevFile !== undefined) process.env.ANALYTICS_LOCAL_FILE = prevFile;
+    else delete process.env.ANALYTICS_LOCAL_FILE;
+    if (prevUrl !== undefined) process.env.KV_REST_API_URL = prevUrl;
+    if (prevToken !== undefined) process.env.KV_REST_API_TOKEN = prevToken;
+    if (prevUpstashUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrl;
+    if (prevUpstashToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevUpstashToken;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("পুশ লক ও ব্যর্থ হলে রিলিজ (রিট্রাই সাপোর্ট)", async () => {
+  const lockKey = `test:push_lock:${Date.now()}`;
+  const first = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+  const dup = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+  assert.equal(first, true);
+  assert.equal(dup, false);
+  await kvReleaseLock(lockKey, "test-push-lock.json");
+  const afterRelease = await kvAcquireLock(lockKey, 60, "test-push-lock.json");
+  assert.equal(afterRelease, true);
+  await kvReleaseLock(lockKey, "test-push-lock.json");
 });

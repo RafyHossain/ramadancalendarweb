@@ -60,6 +60,19 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+function sameAppServerKey(
+  existingKey: ArrayBuffer | null | undefined,
+  expected: Uint8Array<ArrayBuffer>,
+): boolean {
+  if (!existingKey) return true;
+  const view = new Uint8Array(existingKey);
+  if (view.length !== expected.length) return false;
+  for (let i = 0; i < view.length; i++) {
+    if (view[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
 async function subscribeDevicePush(districtSlug: string): Promise<boolean> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
   const res = await fetch("/api/push/config", { cache: "no-store" });
@@ -77,6 +90,10 @@ async function subscribeDevicePush(districtSlug: string): Promise<boolean> {
 
   const appServerKey = urlBase64ToUint8Array(cfg.publicKey);
   let sub = await readyReg.pushManager.getSubscription();
+  if (sub && !sameAppServerKey(sub.options?.applicationServerKey, appServerKey)) {
+    await sub.unsubscribe().catch(() => {});
+    sub = null;
+  }
   if (!sub) {
     try {
       sub = await readyReg.pushManager.subscribe({
@@ -222,6 +239,32 @@ export default function App({
       setState(cached);
     } else {
       saveCachedState(sanitizeSiteState(initialState));
+    }
+
+    try {
+      const VISIT_PING_KEY = "ramadan-last-visit-ping";
+      const VISITOR_ID_KEY = "ramadan-visitor-id";
+      const nowMs = Date.now();
+      const lastPing = Number(window.sessionStorage.getItem(VISIT_PING_KEY) || "0");
+      if (!Number.isFinite(lastPing) || nowMs - lastPing >= 30 * 60 * 1000) {
+        let vid = window.localStorage.getItem(VISITOR_ID_KEY) || "";
+        if (!/^[a-zA-Z0-9_-]{8,80}$/.test(vid)) {
+          vid =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+          window.localStorage.setItem(VISITOR_ID_KEY, vid);
+        }
+        window.sessionStorage.setItem(VISIT_PING_KEY, String(nowMs));
+        void fetch("/api/analytics/visit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visitorId: vid }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore storage errors
     }
 
     const syncAll = () => {

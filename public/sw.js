@@ -1,5 +1,5 @@
 /* Ramadan Calendar service worker — অফলাইন সাপোর্ট */
-const CACHE = "ramadan-calendar-v5";
+const CACHE = "ramadan-calendar-v6";
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -86,6 +86,8 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       tag: payload.tag,
+      renotify: true,
+      vibrate: [200, 100, 200],
       data: { url: payload.url },
     }),
   );

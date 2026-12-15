@@ -1,6 +1,7 @@
 import AdminLogin from "@/components/AdminLogin";
 import AdminPanel from "@/components/AdminPanel";
 import { getAdminSession } from "@/lib/admin-auth";
+import { getAnalyticsSummary, type AnalyticsSummary } from "@/lib/analytics-server";
 import { getStorageStatus } from "@/lib/kv-store";
 import { getOrCreateVapidConfig, listPushSubscriptions } from "@/lib/push-server";
 import { readSiteState } from "@/lib/state-server";
@@ -30,6 +31,12 @@ export default async function AdminPage() {
   } catch (err) {
     initialPushError = err instanceof Error ? err.message : "পুশ কনফিগারেশন লোড করা যায়নি।";
   }
+  let initialAnalytics: AnalyticsSummary | null = null;
+  try {
+    initialAnalytics = await getAnalyticsSummary();
+  } catch {
+    initialAnalytics = null;
+  }
   return (
     <AdminPanel
       initialState={initialState}
@@ -37,6 +44,7 @@ export default async function AdminPage() {
       storageStatus={storageStatus}
       initialPushStats={initialPushStats}
       initialPushError={initialPushError}
+      initialAnalytics={initialAnalytics}
     />
   );
 }

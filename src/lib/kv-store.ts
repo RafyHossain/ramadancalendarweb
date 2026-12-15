@@ -23,6 +23,32 @@ function getRedisConfig(): { url: string; token: string } | null {
   return null;
 }
 
+export async function redisPipeline(
+  commands: (string | number)[][],
+): Promise<unknown[] | null> {
+  const redis = getRedisConfig();
+  if (!redis || commands.length === 0) return null;
+  const res = await fetch(`${redis.url}/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${redis.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(commands),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Redis pipeline failed: ${res.status}`);
+  }
+  const data = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+  return data.map((entry) => {
+    if (entry.error) {
+      throw new Error(`Redis command error: ${entry.error}`);
+    }
+    return entry.result ?? null;
+  });
+}
+
 function getSupabaseConfig(): { url: string; key: string } | null {
   const url = process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
@@ -197,4 +223,30 @@ export async function kvAcquireLock(
   existing[key] = now;
   await kvSet(key, existing, localFilename).catch(() => {});
   return true;
+}
+
+export async function kvReleaseLock(
+  key: string,
+  localFilename: string,
+): Promise<void> {
+  const redis = getRedisConfig();
+  if (redis) {
+    await fetch(redis.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(["DEL", key]),
+      cache: "no-store",
+    }).catch(() => {});
+    return;
+  }
+
+  localLockCache.delete(key);
+  const existing = (await kvGet<Record<string, number>>(key, localFilename).catch(() => null)) ?? {};
+  if (key in existing) {
+    delete existing[key];
+    await kvSet(key, existing, localFilename).catch(() => {});
+  }
 }

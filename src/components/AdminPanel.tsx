@@ -11,6 +11,7 @@ import {
 } from "@/lib/ramadan";
 import { formatDateBn, formatTimeBn } from "@/lib/format";
 import type { StorageStatus } from "@/lib/kv-store";
+import type { AnalyticsSummary } from "@/lib/analytics-server";
 import Sky from "./Sky";
 import {
   APP_THEMES,
@@ -112,6 +113,7 @@ export default function AdminPanel({
   storageStatus,
   initialPushStats = null,
   initialPushError = "",
+  initialAnalytics = null,
 }: {
   initialState: SiteState;
   adminEmail: string;
@@ -122,6 +124,7 @@ export default function AdminPanel({
     vapidConfigured: boolean;
   } | null;
   initialPushError?: string;
+  initialAnalytics?: AnalyticsSummary | null;
 }) {
   const router = useRouter();
   const [savedState, setSavedState] = useState<SiteState>(() => sanitizeSiteState(initialState));
@@ -163,6 +166,11 @@ export default function AdminPanel({
   const [pushSending, setPushSending] = useState(false);
   const [pushTitle, setPushTitle] = useState("Ramadan Calendar");
   const [pushBody, setPushBody] = useState("আসসালামু আলাইকুম। সেহরি ও ইফতারের সময়সূচি লাইভ আছে!");
+
+  // ভিজিটর অ্যানালিটিক্স
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(initialAnalytics);
+  const [analyticsView, setAnalyticsView] = useState<"daily" | "monthly">("daily");
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -238,6 +246,22 @@ export default function AdminPanel({
   useEffect(() => {
     void loadPushStats();
   }, [loadPushStats]);
+
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    try {
+      const res = await fetch(`/api/analytics/admin?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as AnalyticsSummary;
+      setAnalytics(data);
+    } catch {
+      // ignore network error
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, []);
 
   const requestSendPush = () => {
     setPendingConfirm({
@@ -720,6 +744,129 @@ export default function AdminPanel({
                   আকাশ: {activeSkyObj.label} · নোটিশ: {draft.branding.noticeEnabled ? "চালু" : "বন্ধ"}
                 </p>
               </button>
+            </section>
+
+            <section className="panel space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">📊 ভিজিটর অ্যানালিটিক্স (দৈনিক ও মাসিক)</h2>
+                  <p className="text-xs text-[var(--cream-dim)]">
+                    অ্যানোনিমাস ইউনিক ভিজিটর ও ৩০-মিনিট সেশন মোট ভিজিট ({analytics?.backend === "redis" ? "Redis লাইভ" : "লোকাল স্টোর"})
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsView("daily")}
+                    className={`chip text-xs ${analyticsView === "daily" ? "border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold-soft)]" : ""}`}
+                  >
+                    দৈনিক (১৪ দিন)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsView("monthly")}
+                    className={`chip text-xs ${analyticsView === "monthly" ? "border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold-soft)]" : ""}`}
+                  >
+                    মাসিক (৬ মাস)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadAnalytics()}
+                    disabled={analyticsLoading}
+                    className="chip text-xs"
+                    title="রিফ্রেশ করুন"
+                  >
+                    {analyticsLoading ? "..." : "↻"}
+                  </button>
+                </div>
+              </div>
+
+              {analytics ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <p className="text-[11px] text-[var(--cream-dim)]">আজ (ইউনিক)</p>
+                      <p className="mt-0.5 text-lg font-bold text-[var(--gold-soft)]">
+                        {analytics.today.unique}
+                      </p>
+                      <p className="text-[10px] text-[var(--cream-dim)]">
+                        মোট ভিজিট: {analytics.today.total}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <p className="text-[11px] text-[var(--cream-dim)]">গতকাল (ইউনিক)</p>
+                      <p className="mt-0.5 text-lg font-bold">{analytics.yesterday.unique}</p>
+                      <p className="text-[10px] text-[var(--cream-dim)]">
+                        মোট ভিজিট: {analytics.yesterday.total}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <p className="text-[11px] text-[var(--cream-dim)]">এই মাস (ইউনিক)</p>
+                      <p className="mt-0.5 text-lg font-bold text-emerald-300">
+                        {analytics.thisMonth.unique}
+                      </p>
+                      <p className="text-[10px] text-[var(--cream-dim)]">
+                        মোট ভিজিট: {analytics.thisMonth.total}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <p className="text-[11px] text-[var(--cream-dim)]">গত মাস (ইউনিক)</p>
+                      <p className="mt-0.5 text-lg font-bold">{analytics.lastMonth.unique}</p>
+                      <p className="text-[10px] text-[var(--cream-dim)]">
+                        মোট ভিজিট: {analytics.lastMonth.total}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="max-h-56 overflow-y-auto rounded-xl border border-white/10 bg-black/20">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-black/60 text-[11px] text-[var(--cream-dim)] backdrop-blur">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">
+                            {analyticsView === "daily" ? "তারিখ (ঢাকা)" : "মাস"}
+                          </th>
+                          <th className="px-3 py-2 text-right font-medium">ইউনিক ভিজিটর</th>
+                          <th className="px-3 py-2 text-right font-medium">মোট ভিজিট</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {analyticsView === "daily"
+                          ? analytics.daily.map((row) => (
+                              <tr key={row.date} className="hover:bg-white/[0.03]">
+                                <td className="px-3 py-1.5 font-medium">
+                                  {formatDateBn(row.date)}
+                                  <span className="ml-1.5 text-[10px] text-[var(--cream-dim)]">
+                                    ({row.date})
+                                  </span>
+                                </td>
+                                <td className="px-3 py-1.5 text-right font-semibold text-[var(--gold-soft)]">
+                                  {row.unique}
+                                </td>
+                                <td className="px-3 py-1.5 text-right text-[var(--cream-dim)]">
+                                  {row.total}
+                                </td>
+                              </tr>
+                            ))
+                          : analytics.monthly.map((row) => (
+                              <tr key={row.month} className="hover:bg-white/[0.03]">
+                                <td className="px-3 py-1.5 font-medium">{row.month}</td>
+                                <td className="px-3 py-1.5 text-right font-semibold text-emerald-300">
+                                  {row.unique}
+                                </td>
+                                <td className="px-3 py-1.5 text-right text-[var(--cream-dim)]">
+                                  {row.total}
+                                </td>
+                              </tr>
+                            ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-[var(--cream-dim)]">
+                  অ্যানালিটিক্স ডেটা লোড করা যায়নি। রিফ্রেশ বাটনে ক্লিক করুন।
+                </p>
+              )}
             </section>
 
             <section className="panel space-y-3 p-4">
