@@ -12,8 +12,14 @@ import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus, kvAcquireLock, kvReleaseLock } from "../src/lib/kv-store";
+import { OFFICIAL_BARISHAL_DIVISION_TIMES } from "../src/lib/official-barishal-division";
+import { OFFICIAL_CHATTOGRAM_DIVISION_TIMES } from "../src/lib/official-chattogram-division";
 import { OFFICIAL_DHAKA_DIVISION_TIMES } from "../src/lib/official-dhaka-division";
 import { OFFICIAL_KHULNA_DIVISION_TIMES } from "../src/lib/official-khulna-division";
+import { OFFICIAL_MYMENSINGH_DIVISION_TIMES } from "../src/lib/official-mymensingh-division";
+import { OFFICIAL_RAJSHAHI_DIVISION_TIMES } from "../src/lib/official-rajshahi-division";
+import { OFFICIAL_RANGPUR_DIVISION_TIMES } from "../src/lib/official-rangpur-division";
+import { OFFICIAL_SYLHET_DIVISION_TIMES } from "../src/lib/official-sylhet-division";
 import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
 import { sanitizeVisitorId, isBotUserAgent, recordVisit, getAnalyticsSummary } from "../src/lib/analytics-server";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -517,4 +523,125 @@ test("খুলনা বিভাগের ১০ জেলার অফিস�
   assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.jhenaidah["4"], { sehri: "05:21", iftar: "17:59" });
   assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.magura["8"], { sehri: "05:17", iftar: "17:59" });
   assert.deepEqual(OFFICIAL_KHULNA_DIVISION_TIMES.meherpur["4"], { sehri: "05:23", iftar: "17:59" });
+});
+
+test("চট্টগ্রাম বিভাগের ১১ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const ctgSlugs = districtsOfDivision("chattogram").map((d) => d.slug);
+  assert.equal(ctgSlugs.length, 11);
+  for (const slug of ctgSlugs) {
+    const days = OFFICIAL_CHATTOGRAM_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_CHATTOGRAM_DIVISION_TIMES.chattogram["1"], { sehri: "05:10", iftar: "17:48" });
+  assert.deepEqual(OFFICIAL_CHATTOGRAM_DIVISION_TIMES.feni["23"], { sehri: "04:59", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_CHATTOGRAM_DIVISION_TIMES.bandarban["30"], { sehri: "04:49", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_CHATTOGRAM_DIVISION_TIMES.lakshmipur["18"], { sehri: "05:05", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_CHATTOGRAM_DIVISION_TIMES.rangamati["1"], { sehri: "05:08", iftar: "17:45" });
+});
+
+test("বরিশাল বিভাগের ৬ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const barishalSlugs = districtsOfDivision("barishal").map((d) => d.slug);
+  assert.equal(barishalSlugs.length, 6);
+  for (const slug of barishalSlugs) {
+    const days = OFFICIAL_BARISHAL_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_BARISHAL_DIVISION_TIMES.barishal["1"], { sehri: "05:16", iftar: "17:53" });
+  assert.deepEqual(OFFICIAL_BARISHAL_DIVISION_TIMES.jhalokati["12"], { sehri: "05:12", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_BARISHAL_DIVISION_TIMES.bhola["30"], { sehri: "04:55", iftar: "18:05" });
+});
+
+test("ময়মনসিংহ বিভাগের ৪ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const mymSlugs = districtsOfDivision("mymensingh").map((d) => d.slug);
+  assert.equal(mymSlugs.length, 4);
+  for (const slug of mymSlugs) {
+    const days = OFFICIAL_MYMENSINGH_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_MYMENSINGH_DIVISION_TIMES.mymensingh["1"], { sehri: "05:17", iftar: "17:50" });
+  assert.deepEqual(OFFICIAL_MYMENSINGH_DIVISION_TIMES.sherpur["15"], { sehri: "05:11", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_MYMENSINGH_DIVISION_TIMES.netrokona["30"], { sehri: "04:54", iftar: "18:05" });
+});
+
+test("রংপুর বিভাগের ৮ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const rngSlugs = districtsOfDivision("rangpur").map((d) => d.slug);
+  assert.equal(rngSlugs.length, 8);
+  for (const slug of rngSlugs) {
+    const days = OFFICIAL_RANGPUR_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_RANGPUR_DIVISION_TIMES.thakurgaon["15"], { sehri: "05:17", iftar: "18:06" });
+  assert.deepEqual(OFFICIAL_RANGPUR_DIVISION_TIMES.thakurgaon["30"], { sehri: "05:04", iftar: "18:14" });
+  assert.deepEqual(OFFICIAL_RANGPUR_DIVISION_TIMES.dinajpur["17"], { sehri: "05:13", iftar: "18:06" });
+  assert.deepEqual(OFFICIAL_RANGPUR_DIVISION_TIMES.nilphamari["9"], { sehri: "05:20", iftar: "17:59" });
+});
+
+test("রাজশাহী বিভাগের ৮ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const rajSlugs = districtsOfDivision("rajshahi").map((d) => d.slug);
+  assert.equal(rajSlugs.length, 8);
+  for (const slug of rajSlugs) {
+    const days = OFFICIAL_RAJSHAHI_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.rajshahi["1"], { sehri: "05:24", iftar: "17:58" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.rajshahi["30"], { sehri: "05:03", iftar: "18:14" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.chapainawabganj["15"], { sehri: "05:18", iftar: "18:07" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.joypurhat["9"], { sehri: "05:19", iftar: "18:00" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.naogaon["10"], { sehri: "05:19", iftar: "18:03" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.natore["20"], { sehri: "05:10", iftar: "18:07" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.pabna["8"], { sehri: "05:17", iftar: "18:00" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.bogura["14"], { sehri: "05:13", iftar: "18:03" });
+  assert.deepEqual(OFFICIAL_RAJSHAHI_DIVISION_TIMES.sirajganj["30"], { sehri: "04:59", iftar: "18:10" });
+});
+
+test("সিলেট বিভাগের ৪ জেলার অফিসিয়াল ২০২৭ সময়সূচি", () => {
+  const sylSlugs = districtsOfDivision("sylhet").map((d) => d.slug);
+  assert.equal(sylSlugs.length, 4);
+  for (const slug of sylSlugs) {
+    const days = OFFICIAL_SYLHET_DIVISION_TIMES[slug];
+    assert.ok(days, `${slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const entry = days[String(day)];
+      assert.match(entry.sehri, /^0[45]:\d{2}$/);
+      assert.match(entry.iftar, /^1[78]:\d{2}$/);
+    }
+  }
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sylhet["1"], { sehri: "05:11", iftar: "17:44" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sylhet["28"], { sehri: "04:50", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sylhet["30"], { sehri: "04:49", iftar: "18:00" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.moulvibazar["1"], { sehri: "05:11", iftar: "17:45" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sunamganj["18"], { sehri: "05:02", iftar: "17:57" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sunamganj["23"], { sehri: "04:58", iftar: "17:59" });
+  assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.habiganj["24"], { sehri: "04:58", iftar: "17:59" });
 });

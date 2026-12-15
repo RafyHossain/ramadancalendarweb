@@ -1,7 +1,13 @@
 import { CONFIG } from "./config";
 import { DISTRICTS, districtBySlug, type District } from "./districts";
+import { OFFICIAL_BARISHAL_DIVISION_TIMES } from "./official-barishal-division";
+import { OFFICIAL_CHATTOGRAM_DIVISION_TIMES } from "./official-chattogram-division";
 import { OFFICIAL_DHAKA_DIVISION_TIMES } from "./official-dhaka-division";
 import { OFFICIAL_KHULNA_DIVISION_TIMES } from "./official-khulna-division";
+import { OFFICIAL_MYMENSINGH_DIVISION_TIMES } from "./official-mymensingh-division";
+import { OFFICIAL_RAJSHAHI_DIVISION_TIMES } from "./official-rajshahi-division";
+import { OFFICIAL_RANGPUR_DIVISION_TIMES } from "./official-rangpur-division";
+import { OFFICIAL_SYLHET_DIVISION_TIMES } from "./official-sylhet-division";
 import { calculateDayTimes } from "./prayer";
 
 export type TimeMode = "demo" | "calculated" | "official";
@@ -134,6 +140,12 @@ export interface SiteState {
   updatedAt: string;
   officialDhakaDiv2027Applied?: boolean;
   officialKhulnaDiv2027Applied?: boolean;
+  officialChattogramDiv2027Applied?: boolean;
+  officialBarishalDiv2027Applied?: boolean;
+  officialMymensinghDiv2027Applied?: boolean;
+  officialRajshahiDiv2027Applied?: boolean;
+  officialRangpurDiv2027Applied?: boolean;
+  officialSylhetDiv2027Applied?: boolean;
   branding: {
     appName: string;
     appNameBn: string;
@@ -313,7 +325,14 @@ export function generateCalculatedScheduleForAllDistricts(
     const daysMap: Record<string, DistrictDayTime> = {};
     const official =
       ramadanStart === "2027-02-09"
-        ? OFFICIAL_DHAKA_DIVISION_TIMES[d.slug] ?? OFFICIAL_KHULNA_DIVISION_TIMES[d.slug]
+        ? OFFICIAL_DHAKA_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_KHULNA_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_CHATTOGRAM_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_BARISHAL_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_MYMENSINGH_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_RAJSHAHI_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_RANGPUR_DIVISION_TIMES[d.slug] ??
+          OFFICIAL_SYLHET_DIVISION_TIMES[d.slug]
         : undefined;
     for (let day = 1; day <= ramadanDays; day++) {
       const offDay = official?.[String(day)];
@@ -337,6 +356,12 @@ export const DEFAULT_SITE_STATE: SiteState = {
   updatedAt: "2026-12-14T00:00:00.000Z",
   officialDhakaDiv2027Applied: true,
   officialKhulnaDiv2027Applied: true,
+  officialChattogramDiv2027Applied: true,
+  officialBarishalDiv2027Applied: true,
+  officialMymensinghDiv2027Applied: true,
+  officialRajshahiDiv2027Applied: true,
+  officialRangpurDiv2027Applied: true,
+  officialSylhetDiv2027Applied: true,
   branding: {
     appName: CONFIG.appName,
     appNameBn: CONFIG.appNameBn,
@@ -625,6 +650,24 @@ export function sanitizeSiteState(input: unknown): SiteState {
       : {}),
     ...(typeof raw.officialKhulnaDiv2027Applied === "boolean"
       ? { officialKhulnaDiv2027Applied: raw.officialKhulnaDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialChattogramDiv2027Applied === "boolean"
+      ? { officialChattogramDiv2027Applied: raw.officialChattogramDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialBarishalDiv2027Applied === "boolean"
+      ? { officialBarishalDiv2027Applied: raw.officialBarishalDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialMymensinghDiv2027Applied === "boolean"
+      ? { officialMymensinghDiv2027Applied: raw.officialMymensinghDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialRajshahiDiv2027Applied === "boolean"
+      ? { officialRajshahiDiv2027Applied: raw.officialRajshahiDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialRangpurDiv2027Applied === "boolean"
+      ? { officialRangpurDiv2027Applied: raw.officialRangpurDiv2027Applied }
+      : {}),
+    ...(typeof raw.officialSylhetDiv2027Applied === "boolean"
+      ? { officialSylhetDiv2027Applied: raw.officialSylhetDiv2027Applied }
       : {}),
   };
 }
