@@ -500,6 +500,17 @@ interface RenderCardParams {
   includeFooter?: boolean;
 }
 
+export function getCardSourceLabel(state: SiteState): string {
+  if (state.ramadan.mode === "demo") {
+    return "Time Source: ডেমো সময়সূচি";
+  }
+  if (state.ramadan.mode === "calculated") {
+    return "Time Source: হিসাবকৃত সময়সূচি";
+  }
+  const source = state.branding.sourceText.trim() || "ইসলামিক ফাউন্ডেশন বাংলাদেশ";
+  return `Time Source: ${source}`;
+}
+
 function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams) {
   const {
     kind,
@@ -538,9 +549,7 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
   const isStory = format === "story";
   void pal;
 
-  const sourceLabel = state.branding.disclaimerEnabled
-    ? "Source: ডেমো সময়সূচি"
-    : `Source: ${state.branding.sourceText.trim() || "ইসলামিক ফাউন্ডেশন"}`;
+  const sourceLabel = getCardSourceLabel(state);
 
   if (kind === "today") {
     const top = isStory ? 340 : 104;

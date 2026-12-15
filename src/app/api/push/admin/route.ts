@@ -4,6 +4,7 @@ import {
   getOrCreateVapidConfig,
   listPushSubscriptions,
   sendPushToRecords,
+  summarizePushSubscriptions,
 } from "@/lib/push-server";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +16,10 @@ export async function GET() {
   }
   try {
     const [subs, cfg] = await Promise.all([listPushSubscriptions(), getOrCreateVapidConfig()]);
+    const summary = summarizePushSubscriptions(subs);
     return NextResponse.json(
       {
-        subscriberCount: subs.length,
+        ...summary,
         cronSecret: cfg.cronSecret,
         vapidConfigured: Boolean(cfg.publicKey && cfg.privateKey),
       },

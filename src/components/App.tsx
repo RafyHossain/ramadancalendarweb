@@ -73,6 +73,8 @@ function sameAppServerKey(
   return true;
 }
 
+const SW_URL = process.env.NODE_ENV === "production" ? "/sw.js" : "/sw.js?dev=1";
+
 let pushSubscribeInFlight: Promise<boolean> | null = null;
 
 async function waitForServiceWorkerActive(reg: ServiceWorkerRegistration): Promise<ServiceWorkerRegistration> {
@@ -110,8 +112,8 @@ async function subscribeDevicePush(districtSlug: string): Promise<boolean> {
     if (!cfg.enabled || !cfg.publicKey) return false;
 
     let reg = await navigator.serviceWorker.getRegistration();
-    if (!reg && process.env.NODE_ENV === "production") {
-      reg = await navigator.serviceWorker.register("/sw.js");
+    if (!reg || (process.env.NODE_ENV !== "production" && !reg.active?.scriptURL.includes("dev=1"))) {
+      reg = await navigator.serviceWorker.register(SW_URL);
     }
     if (!reg) return false;
     const readyReg = await waitForServiceWorkerActive(reg);
@@ -371,7 +373,14 @@ export default function App({
         persistDistrictCookie(d.slug);
       }
     }
-    setReminderOn(window.localStorage.getItem(REMINDER_KEY) === "on");
+    const savedReminder = window.localStorage.getItem(REMINDER_KEY) === "on";
+    const permissionOk = !("Notification" in window) || Notification.permission === "granted";
+    if (savedReminder && !permissionOk) {
+      window.localStorage.setItem(REMINDER_KEY, "off");
+      setReminderOn(false);
+    } else {
+      setReminderOn(savedReminder);
+    }
   }, [initialDistrictSlug]);
 
   useEffect(() => {
@@ -391,7 +400,7 @@ export default function App({
       };
       navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
       navigator.serviceWorker
-        .register("/sw.js")
+        .register(SW_URL)
         .then((reg) => {
           void reg.update();
         })
@@ -401,8 +410,10 @@ export default function App({
       };
     } else {
       navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => regs.forEach((r) => void r.unregister()))
+        .register(SW_URL)
+        .then((reg) => {
+          void reg.update();
+        })
         .catch(() => {});
       if ("caches" in window) {
         caches

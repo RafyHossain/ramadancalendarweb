@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isH
 import { CONFIG } from "../src/lib/config";
 import { getMapDayStatus, isDistrictLit, getEastToWestWaveX, IFTAR_WAVE_DURATION_MS } from "../src/components/DistrictMap";
 import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components/ScheduleView";
+import { getCardSourceLabel } from "../src/components/CardsView";
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus, kvAcquireLock, kvReleaseLock } from "../src/lib/kv-store";
@@ -20,7 +21,7 @@ import { OFFICIAL_MYMENSINGH_DIVISION_TIMES } from "../src/lib/official-mymensin
 import { OFFICIAL_RAJSHAHI_DIVISION_TIMES } from "../src/lib/official-rajshahi-division";
 import { OFFICIAL_RANGPUR_DIVISION_TIMES } from "../src/lib/official-rangpur-division";
 import { OFFICIAL_SYLHET_DIVISION_TIMES } from "../src/lib/official-sylhet-division";
-import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
+import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription, summarizePushSubscriptions } from "../src/lib/push-server";
 import { sanitizeVisitorId, isBotUserAgent, recordVisit, getAnalyticsSummary } from "../src/lib/analytics-server";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -644,4 +645,61 @@ test("সিলেট বিভাগের ৪ জেলার অফিসি�
   assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sunamganj["18"], { sehri: "05:02", iftar: "17:57" });
   assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.sunamganj["23"], { sehri: "04:58", iftar: "17:59" });
   assert.deepEqual(OFFICIAL_SYLHET_DIVISION_TIMES.habiganj["24"], { sehri: "04:58", iftar: "17:59" });
+});
+
+test("কার্ডের Time Source ডিসক্লেইমার অন থাকলেও অফিসিয়াল মোডে ইসলামিক ফাউন্ডেশন দেখায়", () => {
+  const officialWithDisclaimer = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, mode: "official" },
+    branding: {
+      ...DEFAULT_SITE_STATE.branding,
+      disclaimerEnabled: true,
+      sourceText: "ইসলামিক ফাউন্ডেশন বাংলাদেশ",
+    },
+  });
+  assert.equal(getCardSourceLabel(officialWithDisclaimer), "Time Source: ইসলামিক ফাউন্ডেশন বাংলাদেশ");
+
+  const demoMode = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, mode: "demo" },
+  });
+  assert.equal(getCardSourceLabel(demoMode), "Time Source: ডেমো সময়সূচি");
+
+  const calcMode = sanitizeSiteState({
+    ...DEFAULT_SITE_STATE,
+    ramadan: { ...DEFAULT_SITE_STATE.ramadan, mode: "calculated" },
+  });
+  assert.equal(getCardSourceLabel(calcMode), "Time Source: হিসাবকৃত সময়সূচি");
+});
+
+test("পুশ সাবস্ক্রিপশন সামারি জেলাভিত্তিক সংখ্যা ও সর্বশেষ সময় হিসাব করে", () => {
+  const summary = summarizePushSubscriptions([
+    {
+      id: "a",
+      endpoint: "https://fcm.googleapis.com/fcm/send/a",
+      keys: { p256dh: "p1", auth: "a1" },
+      district: "dhaka",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    },
+    {
+      id: "b",
+      endpoint: "https://fcm.googleapis.com/fcm/send/b",
+      keys: { p256dh: "p2", auth: "a2" },
+      district: "sylhet",
+      updatedAt: "2026-12-15T12:30:00.000Z",
+    },
+    {
+      id: "c",
+      endpoint: "https://fcm.googleapis.com/fcm/send/c",
+      keys: { p256dh: "p3", auth: "a3" },
+      district: "dhaka",
+      updatedAt: "2026-12-15T11:00:00.000Z",
+    },
+  ]);
+  assert.equal(summary.subscriberCount, 3);
+  assert.equal(summary.lastSubscribedAt, "2026-12-15T12:30:00.000Z");
+  assert.deepEqual(summary.districtCounts, [
+    { slug: "dhaka", bn: "ঢাকা", count: 2 },
+    { slug: "sylhet", bn: "সিলেট", count: 1 },
+  ]);
 });

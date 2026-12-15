@@ -138,6 +138,33 @@ export async function listPushSubscriptions(): Promise<PushSubscriptionRecord[]>
   }
 }
 
+export function summarizePushSubscriptions(subs: PushSubscriptionRecord[]): {
+  subscriberCount: number;
+  districtCounts: { slug: string; bn: string; count: number }[];
+  lastSubscribedAt: string | null;
+} {
+  const counts = new Map<string, number>();
+  let lastSubscribedAt: string | null = null;
+  for (const sub of subs) {
+    counts.set(sub.district, (counts.get(sub.district) ?? 0) + 1);
+    if (sub.updatedAt && (!lastSubscribedAt || sub.updatedAt > lastSubscribedAt)) {
+      lastSubscribedAt = sub.updatedAt;
+    }
+  }
+  const districtCounts = Array.from(counts.entries())
+    .map(([slug, count]) => ({
+      slug,
+      bn: districtBySlug(slug)?.bn ?? slug,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count || a.slug.localeCompare(b.slug));
+  return {
+    subscriberCount: subs.length,
+    districtCounts,
+    lastSubscribedAt,
+  };
+}
+
 export async function upsertPushSubscription(
   rawSub: unknown,
   districtSlug: string,
@@ -150,7 +177,8 @@ export async function upsertPushSubscription(
   if (!dist) {
     throw new Error("বৈধ জেলা পাওয়া যায়নি।");
   }
-  const map = (await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE).catch(() => null)) ?? {};
+  const existing = await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE);
+  const map = existing && typeof existing === "object" ? { ...existing } : {};
   const id = hashEndpoint(clean.endpoint);
   const record: PushSubscriptionRecord = {
     id,
@@ -165,7 +193,9 @@ export async function upsertPushSubscription(
 
 export async function removePushSubscription(endpoint: string): Promise<boolean> {
   if (!endpoint) return false;
-  const map = (await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE).catch(() => null)) ?? {};
+  const existing = await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE);
+  if (!existing || typeof existing !== "object") return false;
+  const map = { ...existing };
   const id = hashEndpoint(endpoint);
   if (!(id in map)) return false;
   delete map[id];
@@ -220,9 +250,16 @@ export async function sendPushToRecords(
   }
 
   if (deadIds.length > 0) {
-    const map = (await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE).catch(() => null)) ?? {};
-    for (const id of deadIds) delete map[id];
-    await kvSet(SUBS_KEY, map, SUBS_FILE).catch(() => {});
+    try {
+      const existing = await kvGet<Record<string, PushSubscriptionRecord>>(SUBS_KEY, SUBS_FILE);
+      if (existing && typeof existing === "object") {
+        const map = { ...existing };
+        for (const id of deadIds) delete map[id];
+        await kvSet(SUBS_KEY, map, SUBS_FILE);
+      }
+    } catch {
+      // ignore cleanup errors
+    }
   }
 
   return { sent, failed, removed: deadIds.length };

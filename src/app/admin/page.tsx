@@ -3,7 +3,11 @@ import AdminPanel from "@/components/AdminPanel";
 import { getAdminSession } from "@/lib/admin-auth";
 import { getAnalyticsSummary, type AnalyticsSummary } from "@/lib/analytics-server";
 import { getStorageStatus } from "@/lib/kv-store";
-import { getOrCreateVapidConfig, listPushSubscriptions } from "@/lib/push-server";
+import {
+  getOrCreateVapidConfig,
+  listPushSubscriptions,
+  summarizePushSubscriptions,
+} from "@/lib/push-server";
 import { readSiteState } from "@/lib/state-server";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +21,8 @@ export default async function AdminPage() {
   const storageStatus = getStorageStatus();
   let initialPushStats: {
     subscriberCount: number;
+    districtCounts: { slug: string; bn: string; count: number }[];
+    lastSubscribedAt: string | null;
     cronSecret: string;
     vapidConfigured: boolean;
   } | null = null;
@@ -24,7 +30,7 @@ export default async function AdminPage() {
   try {
     const [subs, cfg] = await Promise.all([listPushSubscriptions(), getOrCreateVapidConfig()]);
     initialPushStats = {
-      subscriberCount: subs.length,
+      ...summarizePushSubscriptions(subs),
       cronSecret: cfg.cronSecret,
       vapidConfigured: Boolean(cfg.publicKey && cfg.privateKey),
     };

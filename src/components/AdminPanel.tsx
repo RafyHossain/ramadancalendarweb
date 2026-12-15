@@ -120,6 +120,8 @@ export default function AdminPanel({
   storageStatus: StorageStatus;
   initialPushStats?: {
     subscriberCount: number;
+    districtCounts?: { slug: string; bn: string; count: number }[];
+    lastSubscribedAt?: string | null;
     cronSecret: string;
     vapidConfigured: boolean;
   } | null;
@@ -159,6 +161,8 @@ export default function AdminPanel({
   // পুশ নোটিফিকেশন কন্ট্রোল ও টেস্ট
   const [pushStats, setPushStats] = useState<{
     subscriberCount: number;
+    districtCounts?: { slug: string; bn: string; count: number }[];
+    lastSubscribedAt?: string | null;
     cronSecret: string;
     vapidConfigured: boolean;
   } | null>(initialPushStats);
@@ -224,6 +228,8 @@ export default function AdminPanel({
       const res = await fetch(`/api/push/admin?t=${Date.now()}`, { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as {
         subscriberCount?: number;
+        districtCounts?: { slug: string; bn: string; count: number }[];
+        lastSubscribedAt?: string | null;
         cronSecret?: string;
         vapidConfigured?: boolean;
         error?: string;
@@ -235,6 +241,8 @@ export default function AdminPanel({
       setPushError("");
       setPushStats({
         subscriberCount: Number(data.subscriberCount ?? 0),
+        districtCounts: Array.isArray(data.districtCounts) ? data.districtCounts : [],
+        lastSubscribedAt: data.lastSubscribedAt ?? null,
         cronSecret: String(data.cronSecret ?? ""),
         vapidConfigured: Boolean(data.vapidConfigured),
       });
@@ -246,6 +254,30 @@ export default function AdminPanel({
   useEffect(() => {
     void loadPushStats();
   }, [loadPushStats]);
+
+  useEffect(() => {
+    if (tab === "overview" || tab === "clock") {
+      void loadPushStats();
+    }
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadPushStats();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const timer =
+      tab === "clock"
+        ? window.setInterval(() => {
+            if (document.visibilityState === "visible") void loadPushStats();
+          }, 10000)
+        : null;
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [tab, loadPushStats]);
 
   const loadAnalytics = useCallback(async () => {
     setAnalyticsLoading(true);
@@ -727,7 +759,7 @@ export default function AdminPanel({
                   {draft.ramadan.reminderMinutesBefore} মিনিট আগে
                 </p>
                 <p className="mt-0.5 text-[10px] text-[var(--cream-dim)]">
-                  লাইভ ঢাকা সময়
+                  পুশ সাবস্ক্রাইবার: {pushStats?.subscriberCount ?? 0} জন
                 </p>
               </button>
 
@@ -1303,6 +1335,17 @@ export default function AdminPanel({
                   </button>
                 </div>
               </div>
+
+              {pushStats?.districtCounts && pushStats.districtCounts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[11px]">
+                  <span className="text-[var(--cream-dim)]">জেলাভিত্তিক:</span>
+                  {pushStats.districtCounts.map((d) => (
+                    <span key={d.slug} className="chip">
+                      {d.bn}: {d.count}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <Toggle

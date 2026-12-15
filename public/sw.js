@@ -1,8 +1,13 @@
-/* Ramadan Calendar service worker — অফলাইন সাপোর্ট */
-const CACHE = "ramadan-calendar-v7";
+/* Ramadan Calendar service worker — অফলাইন সাপোর্ট ও ওয়েব পুশ */
+const CACHE = "ramadan-calendar-v8";
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const IS_DEV = new URL(self.location.href).searchParams.get("dev") === "1";
 
 self.addEventListener("install", (event) => {
+  if (IS_DEV) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(
     caches
       .open(CACHE)
@@ -15,12 +20,15 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(keys.filter((k) => IS_DEV || k !== CACHE).map((k) => caches.delete(k))),
+      )
       .then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener("fetch", (event) => {
+  if (IS_DEV) return;
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
