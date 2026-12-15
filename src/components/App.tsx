@@ -8,6 +8,7 @@ import {
   dhakaNow,
   diffDays,
   getCountdown,
+  getEffectiveNow,
   getRamadanDay,
   getSkyCycleMinutes,
   getSkyPhase,
@@ -225,7 +226,7 @@ export default function App({
   const notifiedRef = useRef<Set<string>>(new Set());
   const pushSubscribedRef = useRef(false);
 
-  const effectiveNow = now;
+  const effectiveNow = useMemo(() => getEffectiveNow(state, now), [state, now]);
   const dhNow = useMemo(() => dhakaNow(effectiveNow), [effectiveNow]);
   const todayIndex = Math.min(
     state.ramadan.ramadanDays,
@@ -554,17 +555,24 @@ export default function App({
     const day = getRamadanDay(district, rawDayIndex, state);
     const sehriKeyMin = Math.round(day.sehriEnd);
     const iftarKeyMin = Math.round(day.iftar);
-    const checks: { id: string; tag: string; targetMin: number; title: string; body: string }[] = [];
+    const checks: {
+      id: string;
+      tag: string;
+      targetMin: number;
+      exact?: boolean;
+      title: string;
+      body: string;
+    }[] = [];
     if (state.push.notifyPreReminder && lead > 0) {
       checks.push(
         {
-          id: `${day.date}-pre-sehri-${lead}-${sehriKeyMin}`,
+          id: `${day.date}-${district.slug}-pre-sehri-${lead}-${sehriKeyMin}`,
           tag: `ramadan-${day.date}-${district.slug}-pre-sehri-${sehriKeyMin}`,
           targetMin: day.sehriEnd - lead,
           ...buildDistrictNotification("pre-sehri", district.bn, day.sehriEnd, lead),
         },
         {
-          id: `${day.date}-pre-iftar-${lead}-${iftarKeyMin}`,
+          id: `${day.date}-${district.slug}-pre-iftar-${lead}-${iftarKeyMin}`,
           tag: `ramadan-${day.date}-${district.slug}-pre-iftar-${iftarKeyMin}`,
           targetMin: day.iftar - lead,
           ...buildDistrictNotification("pre-iftar", district.bn, day.iftar, lead),
@@ -573,23 +581,26 @@ export default function App({
     }
     if (state.push.notifyOnSehriEnd) {
       checks.push({
-        id: `${day.date}-sehri-end-${sehriKeyMin}`,
+        id: `${day.date}-${district.slug}-sehri-end-${sehriKeyMin}`,
         tag: `ramadan-${day.date}-${district.slug}-sehri-end-${sehriKeyMin}`,
         targetMin: day.sehriEnd,
+        exact: true,
         ...buildDistrictNotification("sehri-end", district.bn, day.sehriEnd, lead),
       });
     }
     if (state.push.notifyOnIftar) {
       checks.push({
-        id: `${day.date}-iftar-start-${iftarKeyMin}`,
+        id: `${day.date}-${district.slug}-iftar-start-${iftarKeyMin}`,
         tag: `ramadan-${day.date}-${district.slug}-iftar-start-${iftarKeyMin}`,
         targetMin: day.iftar,
+        exact: true,
         ...buildDistrictNotification("iftar-start", district.bn, day.iftar, lead),
       });
     }
     for (const item of checks) {
       const delta = dhNow.minutes - item.targetMin;
-      if (delta >= -0.45 && delta < 0.75 && !notifiedRef.current.has(item.id)) {
+      const minDelta = item.exact ? 0 : -0.25;
+      if (delta >= minDelta && delta < 0.75 && !notifiedRef.current.has(item.id)) {
         notifiedRef.current.add(item.id);
         navigator.serviceWorker?.ready
           .then((reg) =>

@@ -136,6 +136,10 @@ export async function recordVisit(params: {
     return { recorded: true, date, month };
   }
 
+  if (process.env.VERCEL === "1" && !process.env.ANALYTICS_LOCAL_FILE) {
+    return { recorded: false, date, month };
+  }
+
   const store = await readLocalStore();
   const dBucket = store.daily[date] ?? { total: 0, visitors: [] };
   dBucket.total += 1;

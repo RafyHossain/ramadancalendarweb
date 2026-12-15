@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DISTRICTS, DIVISIONS, districtsOfDivision, searchDistricts, districtBySlug, findNearestDistrict } from "../src/lib/districts";
 import { calculateDayTimes } from "../src/lib/prayer";
-import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase, getSkyCycleMinutes, getSkyPhaseForMinutes, SKY_CYCLE_DURATION_MS, buildDistrictNotification, withSalamGreeting } from "../src/lib/ramadan";
+import { getSchedule, getCountdown, getProgress, ramadanStart, dhakaToEpoch, getEffectiveNow, dhakaNow, getRamadanDay, getSkyPhase, getSkyCycleMinutes, getSkyPhaseForMinutes, SKY_CYCLE_DURATION_MS, buildDistrictNotification, withSalamGreeting, addDays, diffDays } from "../src/lib/ramadan";
 import { bn, formatTimeBn, formatDateBn, formatCountdownBn, formatRemainingBn, formatRamadanDayBn, EN_WEEKDAYS } from "../src/lib/format";
 import { APP_THEMES, SKY_MODES, DEFAULT_SITE_STATE, generateDemoScheduleForAllDistricts, sanitizeSiteState } from "../src/lib/site-state";
 import { hashPassword, verifyPassword, signSessionToken, verifySessionToken, isHttpsRequest } from "../src/lib/admin-auth";
@@ -702,4 +702,22 @@ test("পুশ সাবস্ক্রিপশন সামারি জে�
     { slug: "dhaka", bn: "ঢাকা", count: 2 },
     { slug: "sylhet", bn: "সিলেট", count: 1 },
   ]);
+});
+
+test("অবৈধ তারিখে addDays/diffDays ক্র্যাশ করে না ও ৬৪ জেলার ২০২৭ সূচি পূর্ণাঙ্গ", () => {
+  assert.equal(addDays("", 0), CONFIG.estimatedRamadanStart);
+  assert.equal(addDays("invalid-date", 5), CONFIG.estimatedRamadanStart);
+  assert.equal(diffDays("", "2027-02-09"), 0);
+
+  for (const d of DISTRICTS) {
+    const days = DEFAULT_SITE_STATE.times[d.slug];
+    assert.ok(days, `${d.slug} অনুপস্থিত`);
+    assert.equal(Object.keys(days).length, 30);
+    for (let day = 1; day <= 30; day++) {
+      const cur = days[String(day)];
+      assert.match(cur.sehri, /^0[45]:\d{2}$/);
+      assert.match(cur.iftar, /^1[78]:\d{2}$/);
+      assert.ok(cur.sehri < cur.iftar);
+    }
+  }
 });

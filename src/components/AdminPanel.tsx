@@ -17,6 +17,7 @@ import {
   APP_THEMES,
   SKY_MODES,
   isValidHHMM,
+  isValidIsoDate,
   minutesToHHMM,
   sanitizeSiteState,
   type ScheduleMethod,
@@ -1260,12 +1261,13 @@ export default function AdminPanel({
                   type="date"
                   className="field mt-1"
                   value={draft.ramadan.ramadanStart}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (!isValidIsoDate(e.target.value)) return;
                     updateDraft((p) => ({
                       ...p,
                       ramadan: { ...p.ramadan, ramadanStart: e.target.value },
-                    }))
-                  }
+                    }));
+                  }}
                 />
                 <div className="mt-2 flex gap-2">
                   <button type="button" onClick={() => shiftStartDate(0)} className="pill-tab">
@@ -1963,7 +1965,7 @@ export default function AdminPanel({
                     confirmLabel: "হ্যাঁ, রিসেট করুন",
                     tone: "danger",
                     onConfirm: () =>
-                      runAction("reset", undefined, "ডিফল্ট ডেমো সেটিংস রিসেট হয়েছে"),
+                      runAction("reset", undefined, "প্রাথমিক ডিফল্ট সেটিংস রিসেট হয়েছে"),
                   })
                 }
                 className="btn-ghost border-red-400/35 text-xs text-red-200"

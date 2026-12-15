@@ -34,15 +34,22 @@ export const parseHHMM = (s: string): number => {
 
 /** ISO তারিখে দিন যোগ/বিয়োগ */
 export function addDays(isoDate: string, days: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
+  const parts = typeof isoDate === "string" ? isoDate.split("-").map(Number) : [];
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return CONFIG.estimatedRamadanStart;
+  }
+  const [y, m, d] = parts;
   const dt = new Date(Date.UTC(y, m - 1, d + days));
+  if (Number.isNaN(dt.getTime())) return CONFIG.estimatedRamadanStart;
   return dt.toISOString().slice(0, 10);
 }
 
 /** দুই ISO তারিখের দিনের ব্যবধান (b - a) */
 export function diffDays(a: string, b: string): number {
-  const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
-  return Math.round(ms / 86400000);
+  const msA = Date.parse(`${a}T00:00:00Z`);
+  const msB = Date.parse(`${b}T00:00:00Z`);
+  if (Number.isNaN(msA) || Number.isNaN(msB)) return 0;
+  return Math.round((msB - msA) / 86400000);
 }
 
 /** কোনো জেলার নির্দিষ্ট রোজার দিনের সময় */

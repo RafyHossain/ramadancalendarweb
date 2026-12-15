@@ -651,7 +651,7 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
     drawOrnateCrescentAndLanterns(ctx, cx, 84 + topOff, 26, false);
     drawText(ctx, fontFamily, "ইফতার ও সেহরির সময়সূচি", cx, 162 + topOff, 46, ink, 700);
 
-    const subLabel = `${district.bn} জেলা · ৩০ দিনের ক্যালেন্ডার`;
+    const subLabel = `${district.bn} জেলা · ${state.ramadan.ramadanDays} দিনের ক্যালেন্ডার`;
     ctx.font = `600 23px ${fontFamily}`;
     const subW = Math.min(w - 200, ctx.measureText(subLabel).width + 52);
     ctx.fillStyle = "#faf2e1";
@@ -696,8 +696,8 @@ function renderCardToCanvas(canvas: HTMLCanvasElement, params: RenderCardParams)
       }
       drawText(ctx, fontFamily, String(d.day), x - 178, y, 26, ink, 600);
       drawText(ctx, fontFamily, formatDateBn(d.date, false), x - 76, y, 26, mutedInk, 500);
-      drawText(ctx, fontFamily, formatTimeBn(d.sehriEnd).replace(" AM", ""), x + 56, y, 26, ink, 600);
-      drawText(ctx, fontFamily, formatTimeBn(d.iftar).replace(" PM", ""), x + 168, y, 26, goldInk, 700);
+      drawText(ctx, fontFamily, formatTimeBn(d.sehriEnd).replace(/\s*(AM|PM)$/i, ""), x + 56, y, 26, ink, 600);
+      drawText(ctx, fontFamily, formatTimeBn(d.iftar).replace(/\s*(AM|PM)$/i, ""), x + 168, y, 26, goldInk, 700);
     });
     if (cleanUser) {
       drawText(ctx, fontFamily, `~${cleanUser}`, cx, isStory ? h - 246 : h - 236, 28, goldInk, 700);

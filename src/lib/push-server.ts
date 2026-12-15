@@ -330,7 +330,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
         const day = getRamadanDay(dist, rawDayIndex, state);
         const sehriKeyMin = Math.round(day.sehriEnd);
         const iftarKeyMin = Math.round(day.iftar);
-        const triggers: { key: string; min: number; payload: PushPayload }[] = [];
+        const triggers: { key: string; min: number; exact?: boolean; payload: PushPayload }[] = [];
 
         if (state.push.notifyPreReminder && lead > 0) {
           triggers.push({
@@ -357,6 +357,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
           triggers.push({
             key: `${day.date}:${slug}:sehri-end:${sehriKeyMin}`,
             min: day.sehriEnd,
+            exact: true,
             payload: {
               ...buildDistrictNotification("sehri-end", dist.bn, day.sehriEnd, lead),
               tag: `ramadan-${day.date}-${slug}-sehri-end-${sehriKeyMin}`,
@@ -369,6 +370,7 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
           triggers.push({
             key: `${day.date}:${slug}:iftar-start:${iftarKeyMin}`,
             min: day.iftar,
+            exact: true,
             payload: {
               ...buildDistrictNotification("iftar-start", dist.bn, day.iftar, lead),
               tag: `ramadan-${day.date}-${slug}-iftar-start-${iftarKeyMin}`,
@@ -379,8 +381,9 @@ export async function runScheduledPushCheck(now: Date = new Date()): Promise<{
 
         for (const trig of triggers) {
           const delta = dh.minutes - trig.min;
-          // ক্রন ১–৪ মিনিট দেরিতে এলেও যেন মিস না হয়, লক থাকায় ডুপ্লিকেট যাবে না
-          if (delta >= -0.25 && delta < 4.5) {
+          // ঠিক সেহরি শেষ বা ইফতার শুরু সময়ের আগে যেন নোটিফিকেশন না যায় (delta >= 0)
+          const minDelta = trig.exact ? 0 : -0.25;
+          if (delta >= minDelta && delta < 4.5) {
             const lockKey = `ramadan:push_lock:${trig.key}`;
             const acquired = await kvAcquireLock(lockKey, 129600, SENT_FILE);
             if (!acquired) continue;

@@ -1,5 +1,5 @@
 /* Ramadan Calendar service worker — অফলাইন সাপোর্ট ও ওয়েব পুশ */
-const CACHE = "ramadan-calendar-v8";
+const CACHE = "ramadan-calendar-v9";
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 const IS_DEV = new URL(self.location.href).searchParams.get("dev") === "1";
 
