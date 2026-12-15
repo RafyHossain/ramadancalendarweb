@@ -74,12 +74,22 @@ async function subscribeDevicePush(districtSlug: string): Promise<void> {
   const readyReg = await navigator.serviceWorker.ready.catch(() => reg);
   if (!readyReg?.pushManager) return;
 
+  const appServerKey = urlBase64ToUint8Array(cfg.publicKey);
   let sub = await readyReg.pushManager.getSubscription();
   if (!sub) {
-    sub = await readyReg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey),
-    });
+    try {
+      sub = await readyReg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+    } catch {
+      const stale = await readyReg.pushManager.getSubscription().catch(() => null);
+      if (stale) await stale.unsubscribe().catch(() => {});
+      sub = await readyReg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+    }
   }
   await fetch("/api/push/subscribe", {
     method: "POST",
@@ -409,6 +419,13 @@ export default function App({
     window.localStorage.setItem(REMINDER_KEY, "on");
     void subscribeDevicePush(district.slug).catch(() => {});
   };
+
+  // আগে থেকেই 🔔 চালু ও পারমিশন দেওয়া থাকলে সার্ভারে সাবস্ক্রিপশন ও জেলা অটো-সিঙ্ক রাখা
+  useEffect(() => {
+    if (!state.push.enabled || !reminderOn) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    void subscribeDevicePush(district.slug).catch(() => {});
+  }, [state.push.enabled, reminderOn, district.slug]);
 
   useEffect(() => {
     if (!state.features.showReminder || !state.push.enabled) return;
