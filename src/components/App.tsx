@@ -606,7 +606,7 @@ export default function App({
           .then((reg) =>
             reg.showNotification(item.title, {
               body: item.body,
-              icon: "/icons/icon-192.png",
+              icon: "/icons/icon-192.png?v=2",
               tag: item.tag,
             }),
           )
@@ -673,7 +673,7 @@ export default function App({
           >
             <div className="flex min-w-0 items-center gap-2">
               <img
-                src="/icons/icon-192.png"
+                src="/icons/icon-192.png?v=2"
                 alt={state.branding.appName}
                 width={36}
                 height={36}
@@ -955,7 +955,7 @@ export default function App({
           <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 pb-2 pt-4">
             <div className="flex items-center gap-2.5">
               <img
-                src="/icons/icon-192.png"
+                src="/icons/icon-192.png?v=2"
                 alt={state.branding.appName}
                 width={34}
                 height={34}

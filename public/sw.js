@@ -1,6 +1,6 @@
 /* Ramadan Calendar service worker — অফলাইন সাপোর্ট ও ওয়েব পুশ */
-const CACHE = "ramadan-calendar-v9";
-const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "ramadan-calendar-v10";
+const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2"];
 const IS_DEV = new URL(self.location.href).searchParams.get("dev") === "1";
 
 self.addEventListener("install", (event) => {
@@ -35,8 +35,8 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin")) return;
 
-  // পেজ নেভিগেশন: আগে নেটওয়ার্ক, না হলে ক্যাশ (অফলাইনে হোম পেজ)
-  if (request.mode === "navigate") {
+  // পেজ নেভিগেশন ও manifest: আগে নেটওয়ার্ক, না হলে ক্যাশ
+  if (request.mode === "navigate" || url.pathname === "/manifest.webmanifest") {
     event.respondWith(
       fetch(request, { cache: "no-cache" })
         .then((res) => {
@@ -94,8 +94,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: "/icons/icon-192.png?v=2",
+      badge: "/icons/icon-192.png?v=2",
       tag: payload.tag,
       renotify: true,
       vibrate: [200, 100, 200],

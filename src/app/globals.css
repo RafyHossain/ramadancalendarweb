@@ -191,12 +191,19 @@ body {
   bottom: calc(10px + env(safe-area-inset-bottom));
   width: min(440px, calc(100% - 20px));
   z-index: 40;
-  background: color-mix(in srgb, var(--emerald-deep) 88%, black 12%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--line);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--panel-2) 86%, transparent),
+    color-mix(in srgb, var(--emerald-ink) 92%, transparent)
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--gold-soft) 30%, transparent);
   border-radius: 26px;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.52),
+    0 0 26px color-mix(in srgb, var(--gold) 14%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .nav-item {
   display: flex;
@@ -211,14 +218,20 @@ body {
   font-size: 12px;
   font-weight: 500;
   line-height: 1.15;
-  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease;
+  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.nav-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--gold-soft) 10%, transparent);
+  color: var(--cream);
 }
 .nav-item:active { transform: scale(0.95); }
 .nav-item.active {
-  background: var(--emerald);
-  color: #fff;
+  background: linear-gradient(135deg, var(--gold-soft), var(--gold));
+  color: #03222b;
   font-weight: 700;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  box-shadow:
+    0 4px 16px color-mix(in srgb, var(--gold) 40%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 .nav-item svg { width: 21px; height: 21px; }
 

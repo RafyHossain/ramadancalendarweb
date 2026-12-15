@@ -79,7 +79,7 @@ export default function BottomNav({
           </button>
         ))}
       </div>
-      <div className="border-t border-white/10 py-1 text-center text-[10px] tracking-wide text-[var(--cream-dim)]">
+      <div className="border-t border-[var(--line)] py-1 text-center text-[10px] tracking-wide text-[var(--cream-dim)]">
         Developed by <span className="font-semibold text-[var(--gold-soft)]">{developer || "Rafy"}</span>
       </div>
     </nav>
