@@ -1,10 +1,13 @@
 /* Ramadan Calendar service worker — অফলাইন সাপোর্ট */
-const CACHE = "ramadan-calendar-v6";
+const CACHE = "ramadan-calendar-v7";
 const CORE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(CORE)).then(() => self.skipWaiting()),
+    caches
+      .open(CACHE)
+      .then((cache) => Promise.allSettled(CORE.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting()),
   );
 });
 

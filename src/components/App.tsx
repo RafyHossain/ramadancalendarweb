@@ -73,48 +73,87 @@ function sameAppServerKey(
   return true;
 }
 
+let pushSubscribeInFlight: Promise<boolean> | null = null;
+
+async function waitForServiceWorkerActive(reg: ServiceWorkerRegistration): Promise<ServiceWorkerRegistration> {
+  if (reg.active) return reg;
+  const sw = reg.installing || reg.waiting;
+  if (sw) {
+    await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      const timer = window.setTimeout(done, 10000);
+      sw.addEventListener("statechange", () => {
+        if (sw.state === "activated" || sw.state === "redundant") {
+          window.clearTimeout(timer);
+          done();
+        }
+      });
+    });
+    if (reg.active) return reg;
+  }
+  const readyReg = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<ServiceWorkerRegistration>((resolve) => window.setTimeout(() => resolve(reg), 8000)),
+  ]).catch(() => reg);
+  return readyReg;
+}
+
 async function subscribeDevicePush(districtSlug: string): Promise<boolean> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
-  const res = await fetch("/api/push/config", { cache: "no-store" });
-  if (!res.ok) return false;
-  const cfg = (await res.json()) as { enabled?: boolean; publicKey?: string | null };
-  if (!cfg.enabled || !cfg.publicKey) return false;
-
-  let reg = await navigator.serviceWorker.getRegistration();
-  if (!reg && process.env.NODE_ENV === "production") {
-    reg = await navigator.serviceWorker.register("/sw.js");
+  if (pushSubscribeInFlight) {
+    return pushSubscribeInFlight;
   }
-  if (!reg) return false;
-  const readyReg = await navigator.serviceWorker.ready.catch(() => reg);
-  if (!readyReg?.pushManager) return false;
+  const run = async (): Promise<boolean> => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+    const res = await fetch("/api/push/config", { cache: "no-store" });
+    if (!res.ok) return false;
+    const cfg = (await res.json()) as { enabled?: boolean; publicKey?: string | null };
+    if (!cfg.enabled || !cfg.publicKey) return false;
 
-  const appServerKey = urlBase64ToUint8Array(cfg.publicKey);
-  let sub = await readyReg.pushManager.getSubscription();
-  if (sub && !sameAppServerKey(sub.options?.applicationServerKey, appServerKey)) {
-    await sub.unsubscribe().catch(() => {});
-    sub = null;
-  }
-  if (!sub) {
-    try {
-      sub = await readyReg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey,
-      });
-    } catch {
-      const stale = await readyReg.pushManager.getSubscription().catch(() => null);
-      if (stale) await stale.unsubscribe().catch(() => {});
-      sub = await readyReg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey,
-      });
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg && process.env.NODE_ENV === "production") {
+      reg = await navigator.serviceWorker.register("/sw.js");
     }
-  }
-  const subRes = await fetch("/api/push/subscribe", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ subscription: sub.toJSON(), district: districtSlug }),
+    if (!reg) return false;
+    const readyReg = await waitForServiceWorkerActive(reg);
+    if (!readyReg?.pushManager) return false;
+
+    const appServerKey = urlBase64ToUint8Array(cfg.publicKey);
+    let sub = await readyReg.pushManager.getSubscription();
+    if (sub && !sameAppServerKey(sub.options?.applicationServerKey, appServerKey)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    if (!sub) {
+      try {
+        sub = await readyReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      } catch {
+        const stale = await readyReg.pushManager.getSubscription().catch(() => null);
+        if (stale) await stale.unsubscribe().catch(() => {});
+        sub = await readyReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      }
+    }
+    const json = sub.toJSON();
+    if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
+      return false;
+    }
+    const subRes = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: json, district: districtSlug }),
+    });
+    return subRes.ok;
+  };
+
+  pushSubscribeInFlight = run().finally(() => {
+    pushSubscribeInFlight = null;
   });
-  return subRes.ok;
+  return pushSubscribeInFlight;
 }
 
 async function unsubscribeDevicePush(): Promise<void> {
@@ -464,11 +503,22 @@ export default function App({
     }
     setReminderOn(true);
     window.localStorage.setItem(REMINDER_KEY, "on");
-    void subscribeDevicePush(district.slug)
-      .then((ok) => {
-        pushSubscribedRef.current = ok;
-      })
-      .catch(() => {});
+    try {
+      const ok = await subscribeDevicePush(district.slug);
+      pushSubscribedRef.current = ok;
+      if (!ok) {
+        setReminderOn(false);
+        window.localStorage.setItem(REMINDER_KEY, "off");
+        alert(
+          "এই ব্রাউজার বা ডিভাইসে পুশ সাবস্ক্রিপশন সেভ করা যায়নি। iPhone হলে Safari থেকে Add to Home Screen করে অ্যাপটি ওপেন করুন অথবা পেজ রিলোড দিয়ে আবার চেষ্টা করুন।",
+        );
+      }
+    } catch {
+      pushSubscribedRef.current = false;
+      setReminderOn(false);
+      window.localStorage.setItem(REMINDER_KEY, "off");
+      alert("পুশ নোটিফিকেশন সাবস্ক্রাইব করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+    }
   };
 
   // আগে থেকেই 🔔 চালু ও পারমিশন দেওয়া থাকলে সার্ভারে সাবস্ক্রিপশন ও জেলা অটো-সিঙ্ক রাখা
