@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
-import webpush from "web-push";
+import * as webpushNs from "web-push";
+
+type WebPushApi = typeof import("web-push");
+export function getWebPush(): WebPushApi {
+  const mod = webpushNs as unknown as WebPushApi & { default?: WebPushApi };
+  return mod.default ?? mod;
+}
 import { districtBySlug } from "./districts";
 import { formatTimeBn } from "./format";
 import { kvGet, kvSet } from "./kv-store";
@@ -103,7 +109,8 @@ export async function getOrCreateVapidConfig(): Promise<VapidConfig> {
     return { publicKey, privateKey, subject, cronSecret };
   }
 
-  const generated = publicKey && privateKey ? { publicKey, privateKey } : webpush.generateVAPIDKeys();
+  const generated =
+    publicKey && privateKey ? { publicKey, privateKey } : getWebPush().generateVAPIDKeys();
   const next: VapidConfig = {
     publicKey: generated.publicKey,
     privateKey: generated.privateKey,
@@ -168,7 +175,8 @@ export async function sendPushToRecords(
 ): Promise<{ sent: number; failed: number; removed: number }> {
   if (records.length === 0) return { sent: 0, failed: 0, removed: 0 };
   const cfg = vapid ?? (await getOrCreateVapidConfig());
-  webpush.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
+  const wp = getWebPush();
+  wp.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
 
   const bodyStr = JSON.stringify({
     title: payload.title,
@@ -186,7 +194,7 @@ export async function sendPushToRecords(
     const chunk = records.slice(i, i + batchSize);
     const results = await Promise.allSettled(
       chunk.map((sub) =>
-        webpush.sendNotification(
+        wp.sendNotification(
           { endpoint: sub.endpoint, keys: sub.keys },
           bodyStr,
           { TTL: 1800 },

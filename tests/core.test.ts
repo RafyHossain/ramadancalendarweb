@@ -12,7 +12,7 @@ import { getScheduleDayStatus, orderScheduleTodayFirst } from "../src/components
 import { arcPosition } from "../src/components/Sky";
 import QRCode from "qrcode";
 import { getStorageStatus } from "../src/lib/kv-store";
-import { isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
+import { getWebPush, isCronAuthorized, isValidPushEndpoint, sanitizePushSubscription } from "../src/lib/push-server";
 
 test("৬৪টি জেলা, ৮টি বিভাগ", () => {
   assert.equal(DISTRICTS.length, 64);
@@ -388,4 +388,8 @@ test("পুশ নোটিফিকেশন স্টেট, সাবস্�
   assert.equal(isCronAuthorized(reqOk, "my-secret-123"), true);
   assert.equal(isCronAuthorized(reqQuery, "my-secret-123"), true);
   assert.equal(isCronAuthorized(reqBad, "my-secret-123"), false);
+
+  const wp = getWebPush();
+  const keys = wp.generateVAPIDKeys();
+  assert.ok(keys.publicKey.length > 40 && keys.privateKey.length > 20);
 });

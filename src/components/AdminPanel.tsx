@@ -110,10 +110,18 @@ export default function AdminPanel({
   initialState,
   adminEmail,
   storageStatus,
+  initialPushStats = null,
+  initialPushError = "",
 }: {
   initialState: SiteState;
   adminEmail: string;
   storageStatus: StorageStatus;
+  initialPushStats?: {
+    subscriberCount: number;
+    cronSecret: string;
+    vapidConfigured: boolean;
+  } | null;
+  initialPushError?: string;
 }) {
   const router = useRouter();
   const [savedState, setSavedState] = useState<SiteState>(() => sanitizeSiteState(initialState));
@@ -150,7 +158,8 @@ export default function AdminPanel({
     subscriberCount: number;
     cronSecret: string;
     vapidConfigured: boolean;
-  } | null>(null);
+  } | null>(initialPushStats);
+  const [pushError, setPushError] = useState(initialPushError);
   const [pushSending, setPushSending] = useState(false);
   const [pushTitle, setPushTitle] = useState("Ramadan Calendar");
   const [pushBody, setPushBody] = useState("সেহরি ও ইফতারের সময়সূচি লাইভ আছে!");
@@ -205,19 +214,24 @@ export default function AdminPanel({
   const loadPushStats = useCallback(async () => {
     try {
       const res = await fetch(`/api/push/admin?t=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         subscriberCount?: number;
         cronSecret?: string;
         vapidConfigured?: boolean;
+        error?: string;
       };
+      if (!res.ok) {
+        if (data.error) setPushError(data.error);
+        return;
+      }
+      setPushError("");
       setPushStats({
         subscriberCount: Number(data.subscriberCount ?? 0),
         cronSecret: String(data.cronSecret ?? ""),
         vapidConfigured: Boolean(data.vapidConfigured),
       });
     } catch {
-      // ignore fetch error
+      // ignore network error
     }
   }, []);
 
@@ -1203,6 +1217,12 @@ export default function AdminPanel({
                   {pushSending ? "পাঠানো হচ্ছে..." : "📤 সব সাবস্ক্রাইবারকে টেস্ট/কাস্টম পুশ পাঠান"}
                 </button>
               </div>
+
+              {pushError && (
+                <p className="rounded-xl border border-red-400/40 bg-red-500/15 px-3 py-2 text-[11px] text-red-200">
+                  {pushError}
+                </p>
+              )}
 
               {pushStats?.cronSecret && (
                 <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/20 p-3">

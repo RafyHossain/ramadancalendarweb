@@ -2,6 +2,7 @@ import AdminLogin from "@/components/AdminLogin";
 import AdminPanel from "@/components/AdminPanel";
 import { getAdminSession } from "@/lib/admin-auth";
 import { getStorageStatus } from "@/lib/kv-store";
+import { getOrCreateVapidConfig, listPushSubscriptions } from "@/lib/push-server";
 import { readSiteState } from "@/lib/state-server";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +14,29 @@ export default async function AdminPage() {
   }
   const initialState = await readSiteState();
   const storageStatus = getStorageStatus();
+  let initialPushStats: {
+    subscriberCount: number;
+    cronSecret: string;
+    vapidConfigured: boolean;
+  } | null = null;
+  let initialPushError = "";
+  try {
+    const [subs, cfg] = await Promise.all([listPushSubscriptions(), getOrCreateVapidConfig()]);
+    initialPushStats = {
+      subscriberCount: subs.length,
+      cronSecret: cfg.cronSecret,
+      vapidConfigured: Boolean(cfg.publicKey && cfg.privateKey),
+    };
+  } catch (err) {
+    initialPushError = err instanceof Error ? err.message : "পুশ কনফিগারেশন লোড করা যায়নি।";
+  }
   return (
     <AdminPanel
       initialState={initialState}
       adminEmail={session.email ?? ""}
       storageStatus={storageStatus}
+      initialPushStats={initialPushStats}
+      initialPushError={initialPushError}
     />
   );
 }
